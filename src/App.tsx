@@ -42,10 +42,12 @@ import {
   clampStr,
   connectGoogleDrive,
   db,
+  formatAuthError,
   getDriveAccessToken,
   handleFirestoreError,
   makeSafeId,
   setDriveAccessToken,
+  signInWithGoogle,
   testFirestoreConnection,
 } from './lib/firebase';
 import { addDaysIso, DEFAULT_COST_ADDONS } from './lib/costEngine';
@@ -95,6 +97,7 @@ function MainApp() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   const [companyProjects, setCompanyProjects] = useState<EngineeringProject[]>([]);
   const [ownProjects, setOwnProjects] = useState<EngineeringProject[]>([]);
@@ -354,12 +357,15 @@ function MainApp() {
 
   const handleSignIn = async () => {
     setAuthBusy(true);
+    setAuthError(null);
     try {
-      const { accessToken } = await connectGoogleDrive();
-      setDriveConnected(Boolean(accessToken));
+      await signInWithGoogle();
+      setDriveConnected(Boolean(getDriveAccessToken()));
     } catch (err) {
       console.error('Login failed:', err);
-      notify('Login Google dibatalkan atau gagal. Silakan coba lagi.');
+      const readable = formatAuthError(err);
+      setAuthError(readable);
+      notify(readable);
     } finally {
       setAuthBusy(false);
     }
@@ -374,7 +380,7 @@ function MainApp() {
       console.error('Connect Drive failed:', err);
       setDriveAccessToken(null);
       setDriveConnected(false);
-      notify('Gagal menghubungkan Google Drive. Izinkan popup & coba lagi.');
+      notify(formatAuthError(err));
       return null;
     }
   };
@@ -1000,6 +1006,20 @@ function MainApp() {
                   </button>
                 )}
               </div>
+
+              {authError && !editingCopy && (
+                <div className="mt-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 leading-relaxed flex items-start justify-between gap-2">
+                  <span>{authError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setAuthError(null)}
+                    className="text-rose-500 hover:text-rose-700 shrink-0"
+                    aria-label="Tutup pesan error"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
 
               <div className="mt-8 pt-6 border-t border-indigo-200/70 grid grid-cols-3 gap-3 text-xs">
                 <div className="rounded-xl p-2.5 bg-white/80 border border-blue-200/70">

@@ -39,6 +39,9 @@ export const db =
     : getFirestore(app);
 export const auth = getAuth(app);
 
+export const basicGoogleProvider = new GoogleAuthProvider();
+basicGoogleProvider.setCustomParameters({ prompt: 'select_account' });
+
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.addScope(GOOGLE_DRIVE_SCOPE);
 googleProvider.setCustomParameters({ prompt: 'select_account' });
@@ -60,11 +63,54 @@ export function getDriveAccessToken(): string | null {
   return cachedDriveAccessToken;
 }
 
+export function formatAuthError(err: unknown): string {
+  const code =
+    err && typeof err === 'object' && 'code' in err
+      ? String((err as { code?: unknown }).code || '')
+      : '';
+  const msg =
+    err instanceof Error ? err.message : typeof err === 'string' ? err : '';
+
+  switch (code) {
+    case 'auth/unauthorized-domain': {
+      const host = typeof window !== 'undefined' ? window.location.hostname : 'domain ini';
+      return `Domain "${host}" belum terdaftar. Tambahkan di Firebase Console → Authentication → Settings → Authorized domains.`;
+    }
+    case 'auth/popup-blocked':
+      return 'Jendela popup login diblokir browser. Izinkan popup untuk situs ini lalu klik Masuk lagi.';
+    case 'auth/popup-closed-by-user':
+      return 'Jendela login Google ditutup sebelum selesai. Silakan coba lagi.';
+    case 'auth/cancelled-popup-request':
+      return 'Permintaan popup sebelumnya dibatalkan. Silakan klik Masuk sekali lagi.';
+    case 'auth/operation-not-allowed':
+      return 'Login Google belum diaktifkan di Firebase Console → Authentication → Sign-in method.';
+    case 'auth/configuration-not-found':
+      return 'Firebase Authentication belum diaktifkan di proyek ini. Buka Firebase Console → Authentication → Get Started.';
+    case 'auth/invalid-api-key':
+    case 'auth/api-key-not-valid.-please-pass-a-valid-api-key.':
+      return 'API key Firebase tidak valid. Periksa firebaseConfig di src/lib/firebase.ts.';
+    case 'auth/network-request-failed':
+      return 'Koneksi ke Google gagal. Periksa jaringan internet Anda lalu coba lagi.';
+    case 'auth/user-disabled':
+      return 'Akun Google ini dinonaktifkan pada Firebase Authentication.';
+    case 'auth/web-storage-unsupported':
+      return 'Browser memblokir penyimpanan sesi / cookie pihak ketiga. Gunakan mode normal (bukan Incognito ketat).';
+    default:
+      if (code) return `Login Google gagal (${code}): ${msg}`;
+      return msg || 'Login Google gagal. Silakan coba lagi.';
+  }
+}
+
+export async function signInWithGoogle(): Promise<User> {
+  const result = await signInWithPopup(auth, basicGoogleProvider);
+  return result.user;
+}
+
 export async function connectGoogleDrive(): Promise<{ user: User; accessToken: string }> {
   const result = await signInWithPopup(auth, googleProvider);
   const credential = GoogleAuthProvider.credentialFromResult(result);
   if (!credential?.accessToken) {
-    throw new Error('Token akses Google Drive tidak diterima. Silakan coba masuk ulang.');
+    throw new Error('Token akses Google Drive tidak diterima. Centang izin akses Google Drive lalu coba lagi.');
   }
   cachedDriveAccessToken = credential.accessToken;
   return { user: result.user, accessToken: credential.accessToken };
