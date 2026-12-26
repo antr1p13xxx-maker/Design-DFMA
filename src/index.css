@@ -1,0 +1,90 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-blueprint-canvas: #EEF2FF;
+  --color-blueprint-border: #CBD5E1;
+  --color-blueprint-ink: #0F172A;
+  --color-blueprint-accent: #4F46E5;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    background: linear-gradient(135deg, #EEF2FF 0%, #ECFEFF 45%, #FFF7ED 100%);
+    background-attachment: fixed;
+    color: #0F172A;
+    min-height: 100vh;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.blueprint-grid {
+  background: linear-gradient(135deg, #E0E7FF 0%, #CFFAFE 50%, #FCE7F3 100%);
+  background-image:
+    linear-gradient(to right, rgba(79, 70, 229, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(14, 165, 233, 0.08) 1px, transparent 1px),
+    linear-gradient(135deg, #E0E7FF 0%, #CFFAFE 52%, #FDF2F8 100%);
+  background-size: 24px 24px, 24px 24px, 100% 100%;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 10mm 11mm;
+  }
+
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #0F172A !important;
+    min-height: auto !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .print-break-inside-avoid {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .print-page-break {
+    break-before: page;
+    page-break-before: always;
+  }
+
+  table {
+    border-collapse: collapse;
+    width: 100%;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
+
+.print-only {
+  display: none;
+}
+

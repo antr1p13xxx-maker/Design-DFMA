@@ -1,0 +1,378 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Helpers ---
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'an.tr1p13xxx@gmail.com' ||
+        request.auth.token.email == 'An.Tr1p13xxx@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+    function canAccessProjectData(projData) {
+      return isSignedIn() && (
+        projData.ownerId == request.auth.uid ||
+        request.auth.uid in projData.memberIds ||
+        projData.visibility == 'company' ||
+        isAdmin()
+      );
+    }
+    function canAccessProject(projectId) {
+      return canAccessProjectData(get(/databases/$(database)/documents/projects/$(projectId)).data);
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(d) {
+      return d.keys().hasAll(['ownerId', 'displayName', 'role', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['ownerId', 'displayName', 'department', 'role', 'createdAt', 'updatedAt'])
+        && d.ownerId is string && d.ownerId.size() <= 128 && d.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 100
+        && (!('department' in d) || (d.department is string && d.department.size() <= 80))
+        && d.role in ['manager', 'engineer', 'viewer']
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidWorkshopRates(d) {
+      return d.keys().hasAll([
+          'ownerId', 'cncMillingRate', 'cncTurningRate', 'wirecutEdmRate',
+          'weldingFabRate', 'surfaceGrindRate', 'assemblyRate', 'designEngRate',
+          'overheadPct', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'ownerId', 'cncMillingRate', 'cncTurningRate', 'wirecutEdmRate',
+          'weldingFabRate', 'surfaceGrindRate', 'assemblyRate', 'designEngRate',
+          'overheadPct', 'updatedAt'
+        ])
+        && d.ownerId is string && d.ownerId.size() <= 128 && d.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && d.cncMillingRate is number && d.cncMillingRate >= 0 && d.cncMillingRate <= 10000000
+        && d.cncTurningRate is number && d.cncTurningRate >= 0 && d.cncTurningRate <= 10000000
+        && d.wirecutEdmRate is number && d.wirecutEdmRate >= 0 && d.wirecutEdmRate <= 10000000
+        && d.weldingFabRate is number && d.weldingFabRate >= 0 && d.weldingFabRate <= 10000000
+        && d.surfaceGrindRate is number && d.surfaceGrindRate >= 0 && d.surfaceGrindRate <= 10000000
+        && d.assemblyRate is number && d.assemblyRate >= 0 && d.assemblyRate <= 10000000
+        && d.designEngRate is number && d.designEngRate >= 0 && d.designEngRate <= 10000000
+        && d.overheadPct is number && d.overheadPct >= 0 && d.overheadPct <= 200
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidProject(d) {
+      return d.keys().hasAll([
+          'code', 'customerName', 'projectTitle', 'projectType',
+          'leadTimeWeeks', 'targetBudgetIdr', 'cadSoftware', 'camSoftware',
+          'rawGembaNotes', 'executiveSummary', 'status', 'visibility',
+          'ownerId', 'ownerName', 'memberIds', 'constraints', 'assumptions',
+          'dfmaItems', 'redFlags', 'gateReviews', 'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'code', 'customerName', 'projectTitle', 'projectType',
+          'leadTimeWeeks', 'targetBudgetIdr', 'cadSoftware', 'camSoftware',
+          'rawGembaNotes', 'executiveSummary', 'status', 'visibility',
+          'ownerId', 'ownerName', 'memberIds', 'constraints', 'assumptions',
+          'dfmaItems', 'redFlags', 'gateReviews', 'cadFiles', 'costAddons',
+          'createdAt', 'updatedAt'
+        ])
+        && d.code is string && d.code.size() >= 2 && d.code.size() <= 40
+        && d.customerName is string && d.customerName.size() >= 1 && d.customerName.size() <= 120
+        && d.projectTitle is string && d.projectTitle.size() >= 1 && d.projectTitle.size() <= 160
+        && d.projectType in ['SPM', 'Jig & Fixture', 'Dies', 'Precision Machining', 'Conveyor & Automation']
+        && d.leadTimeWeeks is number && d.leadTimeWeeks >= 0 && d.leadTimeWeeks <= 520
+        && d.targetBudgetIdr is number && d.targetBudgetIdr >= 0 && d.targetBudgetIdr <= 100000000000
+        && d.cadSoftware is string && d.cadSoftware.size() <= 80
+        && d.camSoftware is string && d.camSoftware.size() <= 80
+        && d.rawGembaNotes is string && d.rawGembaNotes.size() <= 8000
+        && d.executiveSummary is string && d.executiveSummary.size() <= 2000
+        && d.status in ['Draft Brief', 'Manager Review', 'Active Execution', 'Gate Release']
+        && d.visibility in ['company', 'private']
+        && d.ownerId is string && d.ownerId.size() <= 128 && d.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && d.ownerName is string && d.ownerName.size() <= 100
+        && d.memberIds is list && d.memberIds.size() <= 20 && (d.memberIds.size() == 0 || d.memberIds[0] is string)
+        && d.constraints is list && d.constraints.size() <= 20
+        && d.assumptions is list && d.assumptions.size() <= 30
+        && d.dfmaItems is list && d.dfmaItems.size() <= 25
+        && d.redFlags is list && d.redFlags.size() <= 20
+        && d.gateReviews is list && d.gateReviews.size() <= 10
+        && (!('cadFiles' in d) || (d.cadFiles is list && d.cadFiles.size() <= 10))
+        && (!('costAddons' in d) || d.costAddons is map)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidTask(d) {
+      return d.keys().hasAll([
+          'code', 'subAssemblyName', 'title', 'description', 'fourMPillar',
+          'priority', 'cadTool', 'gdtNote', 'picPrimary', 'picBackup', 'deadline',
+          'status', 'progressPct', 'checklist', 'estMaterialIdr', 'estMachiningHours',
+          'estProcessType', 'estStandardPartIdr', 'estAssemblyHours', 'hasAssumption',
+          'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'code', 'subAssemblyName', 'title', 'description', 'fourMPillar',
+          'priority', 'cadTool', 'gdtNote', 'picPrimary', 'picBackup', 'deadline',
+          'status', 'progressPct', 'checklist', 'estMaterialIdr', 'estMachiningHours',
+          'estProcessType', 'estStandardPartIdr', 'estAssemblyHours', 'actualCostIdr',
+          'hasAssumption', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && d.code is string && d.code.size() >= 1 && d.code.size() <= 20
+        && d.subAssemblyName is string && d.subAssemblyName.size() >= 1 && d.subAssemblyName.size() <= 120
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 160
+        && d.description is string && d.description.size() <= 1200
+        && d.fourMPillar in ['Man', 'Machine', 'Method', 'Material']
+        && d.priority in ['Critical', 'High', 'Medium']
+        && d.cadTool is string && d.cadTool.size() <= 60
+        && d.gdtNote is string && d.gdtNote.size() <= 400
+        && d.picPrimary is string && d.picPrimary.size() <= 80
+        && d.picBackup is string && d.picBackup.size() <= 80
+        && d.deadline is string && d.deadline.size() <= 30
+        && d.status in ['To Do', 'In Progress', 'Gate Review', 'Released']
+        && d.progressPct is number && d.progressPct >= 0 && d.progressPct <= 100
+        && d.checklist is list && d.checklist.size() <= 15
+        && d.estMaterialIdr is number && d.estMaterialIdr >= 0 && d.estMaterialIdr <= 50000000000
+        && d.estMachiningHours is number && d.estMachiningHours >= 0 && d.estMachiningHours <= 10000
+        && d.estProcessType in ['CNC Milling', 'CNC Turning', 'Wirecut / EDM', 'Welding & Fab', 'Surface Grinding', 'Buy / Standard']
+        && d.estStandardPartIdr is number && d.estStandardPartIdr >= 0 && d.estStandardPartIdr <= 50000000000
+        && d.estAssemblyHours is number && d.estAssemblyHours >= 0 && d.estAssemblyHours <= 10000
+        && (!('actualCostIdr' in d) || (d.actualCostIdr is number && d.actualCostIdr >= 0 && d.actualCostIdr <= 50000000000))
+        && d.hasAssumption is bool
+        && d.ownerId is string && d.ownerId.size() <= 128 && d.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidComment(d) {
+      return d.keys().hasAll(['authorId', 'authorName', 'targetType', 'targetId', 'text', 'createdAt'])
+        && d.keys().hasOnly(['authorId', 'authorName', 'targetType', 'targetId', 'text', 'createdAt'])
+        && d.authorId is string && d.authorId.size() <= 128 && d.authorId.matches('^[a-zA-Z0-9_\\-]+$')
+        && d.authorName is string && d.authorName.size() >= 1 && d.authorName.size() <= 100
+        && d.targetType in ['brief', 'task', 'cad']
+        && d.targetId is string && d.targetId.size() <= 128
+        && d.text is string && d.text.size() >= 1 && d.text.size() <= 1500
+        && d.createdAt is timestamp;
+    }
+
+    function isValidCadPin(d) {
+      return d.keys().hasAll([
+          'authorId', 'authorName', 'viewMode', 'label', 'category',
+          'severity', 'note', 'posX', 'posY', 'posZ', 'resolved',
+          'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'authorId', 'authorName', 'viewMode', 'label', 'category',
+          'severity', 'note', 'posX', 'posY', 'posZ', 'resolved',
+          'createdAt', 'updatedAt'
+        ])
+        && d.authorId is string && d.authorId.size() <= 128 && d.authorId.matches('^[a-zA-Z0-9_\\-]+$')
+        && d.authorName is string && d.authorName.size() >= 1 && d.authorName.size() <= 100
+        && d.viewMode in ['3d', '2d']
+        && d.label is string && d.label.size() >= 1 && d.label.size() <= 80
+        && d.category in ['DFM', 'DFA', 'DFMA', 'GD&T', 'Safety']
+        && d.severity in ['Red Flag', 'Warning', 'Info']
+        && d.note is string && d.note.size() >= 1 && d.note.size() <= 1000
+        && d.posX is number && d.posY is number && d.posZ is number
+        && d.resolved is bool
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidEngineeringGuides(d) {
+      return d.keys().hasAll([
+          'ownerId', 'targetCycleTimeSec', 'fmeaItems', 'pokaYokeItems',
+          'toleranceFeaItems', 'safetyItems', 'maintainabilityItems',
+          'cycleTimeSteps', 'ctqItems', 'siteReadinessItems', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'ownerId', 'guideMode', 'targetCycleTimeSec', 'fmeaItems', 'pokaYokeItems',
+          'toleranceFeaItems', 'safetyItems', 'maintainabilityItems',
+          'cycleTimeSteps', 'ctqItems', 'siteReadinessItems', 'updatedAt'
+        ])
+        && d.ownerId is string && d.ownerId.size() <= 128 && d.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && (!('guideMode' in d) || d.guideMode in ['core', 'full'])
+        && d.targetCycleTimeSec is number && d.targetCycleTimeSec >= 0 && d.targetCycleTimeSec <= 36000
+        && d.fmeaItems is list && d.fmeaItems.size() <= 25
+        && d.pokaYokeItems is list && d.pokaYokeItems.size() <= 20
+        && d.toleranceFeaItems is list && d.toleranceFeaItems.size() <= 20
+        && d.safetyItems is list && d.safetyItems.size() <= 25
+        && d.maintainabilityItems is list && d.maintainabilityItems.size() <= 25
+        && d.cycleTimeSteps is list && d.cycleTimeSteps.size() <= 25
+        && d.ctqItems is list && d.ctqItems.size() <= 25
+        && d.siteReadinessItems is list && d.siteReadinessItems.size() <= 25
+        && d.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isOwner(userId) && isVerifiedUser() && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().role == 'engineer'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId) && isVerifiedUser() && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().role == existing().role
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'department', 'updatedAt']);
+
+      match /settings/{settingId} {
+        allow get: if isOwner(userId) && isValidId(settingId);
+        allow create: if isOwner(userId) && isVerifiedUser() && isValidId(settingId)
+          && isValidWorkshopRates(incoming())
+          && incoming().ownerId == request.auth.uid
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId) && isVerifiedUser() && isValidId(settingId)
+          && isValidWorkshopRates(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'cncMillingRate', 'cncTurningRate', 'wirecutEdmRate',
+            'weldingFabRate', 'surfaceGrindRate', 'assemblyRate',
+            'designEngRate', 'overheadPct', 'updatedAt'
+          ]);
+      }
+    }
+
+    match /projects/{projectId} {
+      allow get: if isSignedIn() && isValidId(projectId) && canAccessProjectData(existing());
+      allow list: if isSignedIn() && (
+        resource.data.ownerId == request.auth.uid ||
+        request.auth.uid in resource.data.memberIds ||
+        resource.data.visibility == 'company' ||
+        isAdmin()
+      );
+      allow create: if isSignedIn() && isVerifiedUser() && isValidId(projectId)
+        && isValidProject(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isVerifiedUser() && isValidId(projectId)
+        && isValidProject(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Owner or Admin can edit project details and brief structure
+          ((existing().ownerId == request.auth.uid || isAdmin()) && incoming().diff(existing()).affectedKeys().hasOnly([
+            'code', 'customerName', 'projectTitle', 'projectType', 'leadTimeWeeks',
+            'targetBudgetIdr', 'cadSoftware', 'camSoftware', 'rawGembaNotes',
+            'executiveSummary', 'status', 'visibility', 'memberIds',
+            'constraints', 'assumptions', 'dfmaItems', 'redFlags', 'gateReviews',
+            'cadFiles', 'costAddons', 'updatedAt'
+          ])) ||
+          // Tier 2: Collaborators can confirm assumptions, update DFMA status, tick gate reviews, and sync shared Drive CAD file links
+          (canAccessProjectData(existing()) && incoming().diff(existing()).affectedKeys().hasOnly([
+            'assumptions', 'dfmaItems', 'gateReviews', 'cadFiles', 'status', 'updatedAt'
+          ]))
+        );
+      allow delete: if isSignedIn() && isVerifiedUser() && isValidId(projectId)
+        && (existing().ownerId == request.auth.uid || isAdmin());
+
+      match /tasks/{taskId} {
+        allow get: if isSignedIn() && isValidId(projectId) && isValidId(taskId) && canAccessProject(projectId);
+        allow list: if isSignedIn() && isValidId(projectId) && canAccessProject(projectId);
+        allow create: if isSignedIn() && isVerifiedUser() && isValidId(projectId) && isValidId(taskId)
+          && isValidTask(incoming())
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canAccessProject(projectId);
+        allow update: if isSignedIn() && isVerifiedUser() && isValidId(projectId) && isValidId(taskId)
+          && isValidTask(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && canAccessProject(projectId)
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'progressPct', 'checklist', 'picPrimary', 'picBackup', 'deadline', 'actualCostIdr', 'updatedAt'
+            ]) ||
+            ((existing().ownerId == request.auth.uid || isAdmin() || get(/databases/$(database)/documents/projects/$(projectId)).data.ownerId == request.auth.uid)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'code', 'subAssemblyName', 'title', 'description', 'fourMPillar',
+                'priority', 'cadTool', 'gdtNote', 'picPrimary', 'picBackup', 'deadline',
+                'status', 'progressPct', 'checklist', 'estMaterialIdr', 'estMachiningHours',
+                'estProcessType', 'estStandardPartIdr', 'estAssemblyHours', 'actualCostIdr',
+                'hasAssumption', 'updatedAt'
+              ]))
+          );
+        allow delete: if isSignedIn() && isVerifiedUser() && isValidId(projectId) && isValidId(taskId)
+          && (existing().ownerId == request.auth.uid || get(/databases/$(database)/documents/projects/$(projectId)).data.ownerId == request.auth.uid || isAdmin());
+      }
+
+      match /comments/{commentId} {
+        allow get: if isSignedIn() && isValidId(projectId) && isValidId(commentId) && canAccessProject(projectId);
+        allow list: if isSignedIn() && isValidId(projectId) && canAccessProject(projectId);
+        allow create: if isSignedIn() && isVerifiedUser() && isValidId(projectId) && isValidId(commentId)
+          && isValidComment(incoming())
+          && incoming().authorId == request.auth.uid
+          && incoming().createdAt == request.time
+          && canAccessProject(projectId);
+        allow delete: if isSignedIn() && isVerifiedUser() && isValidId(projectId) && isValidId(commentId)
+          && (existing().authorId == request.auth.uid || get(/databases/$(database)/documents/projects/$(projectId)).data.ownerId == request.auth.uid || isAdmin());
+      }
+
+      match /cadPins/{pinId} {
+        allow get: if isSignedIn() && isValidId(projectId) && isValidId(pinId) && canAccessProject(projectId);
+        allow list: if isSignedIn() && isValidId(projectId) && canAccessProject(projectId);
+        allow create: if isSignedIn() && isVerifiedUser() && isValidId(projectId) && isValidId(pinId)
+          && isValidCadPin(incoming())
+          && incoming().authorId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canAccessProject(projectId);
+        allow update: if isSignedIn() && isVerifiedUser() && isValidId(projectId) && isValidId(pinId)
+          && isValidCadPin(incoming())
+          && incoming().authorId == existing().authorId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && canAccessProject(projectId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'resolved', 'note', 'severity', 'category', 'label', 'updatedAt'
+          ]);
+        allow delete: if isSignedIn() && isVerifiedUser() && isValidId(projectId) && isValidId(pinId)
+          && (existing().authorId == request.auth.uid || get(/databases/$(database)/documents/projects/$(projectId)).data.ownerId == request.auth.uid || isAdmin());
+      }
+
+      match /guides/{guideId} {
+        allow get: if isSignedIn() && isValidId(projectId) && isValidId(guideId) && canAccessProject(projectId);
+        allow create: if isSignedIn() && isVerifiedUser() && isValidId(projectId) && isValidId(guideId)
+          && isValidEngineeringGuides(incoming())
+          && incoming().ownerId == request.auth.uid
+          && incoming().updatedAt == request.time
+          && canAccessProject(projectId);
+        allow update: if isSignedIn() && isVerifiedUser() && isValidId(projectId) && isValidId(guideId)
+          && isValidEngineeringGuides(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && canAccessProject(projectId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'guideMode', 'targetCycleTimeSec', 'fmeaItems', 'pokaYokeItems', 'toleranceFeaItems',
+            'safetyItems', 'maintainabilityItems', 'cycleTimeSteps', 'ctqItems',
+            'siteReadinessItems', 'updatedAt'
+          ]);
+        allow delete: if isSignedIn() && isVerifiedUser() && isValidId(projectId) && isValidId(guideId)
+          && (existing().ownerId == request.auth.uid || get(/databases/$(database)/documents/projects/$(projectId)).data.ownerId == request.auth.uid || isAdmin());
+      }
+    }
+  }
+}

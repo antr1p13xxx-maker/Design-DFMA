@@ -1,0 +1,6 @@
+{
+  "name": "Design DFMA Studio",
+  "description": "Data-to-Engineering Brief Generator untuk PT KMIL dengan analisis DFM, DFA, DFMA, risiko 4M, estimasi biaya manufaktur otomatis, manajemen tugas real-time, dan review desain CAD 3D/2D.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

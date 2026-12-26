@@ -1,0 +1,278 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public non-PII profile for PT KMIL engineering team members.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "department": { "type": "string", "maxLength": 80 },
+        "role": { "type": "string", "enum": ["manager", "engineer", "viewer"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "WorkshopRates": {
+      "title": "WorkshopRates",
+      "description": "User-configurable PT KMIL workshop hourly machining and overhead rates (IDR).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cncMillingRate": { "type": "number" },
+        "cncTurningRate": { "type": "number" },
+        "wirecutEdmRate": { "type": "number" },
+        "weldingFabRate": { "type": "number" },
+        "surfaceGrindRate": { "type": "number" },
+        "assemblyRate": { "type": "number" },
+        "designEngRate": { "type": "number" },
+        "overheadPct": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "cncMillingRate",
+        "cncTurningRate",
+        "wirecutEdmRate",
+        "weldingFabRate",
+        "surfaceGrindRate",
+        "assemblyRate",
+        "designEngRate",
+        "overheadPct",
+        "updatedAt"
+      ]
+    },
+    "EngineeringProject": {
+      "title": "EngineeringProject",
+      "description": "Gemba-to-Engineering Work Brief generated using PT KMIL DFMA rules.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "projectTitle": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "projectType": {
+          "type": "string",
+          "enum": ["SPM", "Jig & Fixture", "Dies", "Precision Machining", "Conveyor & Automation"]
+        },
+        "leadTimeWeeks": { "type": "number" },
+        "targetBudgetIdr": { "type": "number" },
+        "cadSoftware": { "type": "string", "maxLength": 80 },
+        "camSoftware": { "type": "string", "maxLength": 80 },
+        "rawGembaNotes": { "type": "string", "maxLength": 8000 },
+        "executiveSummary": { "type": "string", "maxLength": 2000 },
+        "status": {
+          "type": "string",
+          "enum": ["Draft Brief", "Manager Review", "Active Execution", "Gate Release"]
+        },
+        "visibility": { "type": "string", "enum": ["company", "private"] },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "maxLength": 100 },
+        "memberIds": { "type": "array" },
+        "constraints": { "type": "array" },
+        "assumptions": { "type": "array" },
+        "dfmaItems": { "type": "array" },
+        "redFlags": { "type": "array" },
+        "gateReviews": { "type": "array" },
+        "cadFiles": { "type": "array" },
+        "costAddons": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "code",
+        "customerName",
+        "projectTitle",
+        "projectType",
+        "leadTimeWeeks",
+        "targetBudgetIdr",
+        "cadSoftware",
+        "camSoftware",
+        "rawGembaNotes",
+        "executiveSummary",
+        "status",
+        "visibility",
+        "ownerId",
+        "ownerName",
+        "memberIds",
+        "constraints",
+        "assumptions",
+        "dfmaItems",
+        "redFlags",
+        "gateReviews",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SubAssemblyTask": {
+      "title": "SubAssemblyTask",
+      "description": "Numbered sub-assembly engineering task with 4M mapping, PIC/Backup PIC, CAD/GD&T notes, and cost parameters.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "subAssemblyName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 1200 },
+        "fourMPillar": { "type": "string", "enum": ["Man", "Machine", "Method", "Material"] },
+        "priority": { "type": "string", "enum": ["Critical", "High", "Medium"] },
+        "cadTool": { "type": "string", "maxLength": 60 },
+        "gdtNote": { "type": "string", "maxLength": 400 },
+        "picPrimary": { "type": "string", "maxLength": 80 },
+        "picBackup": { "type": "string", "maxLength": 80 },
+        "deadline": { "type": "string", "maxLength": 30 },
+        "status": { "type": "string", "enum": ["To Do", "In Progress", "Gate Review", "Released"] },
+        "progressPct": { "type": "number" },
+        "checklist": { "type": "array" },
+        "estMaterialIdr": { "type": "number" },
+        "estMachiningHours": { "type": "number" },
+        "estProcessType": {
+          "type": "string",
+          "enum": ["CNC Milling", "CNC Turning", "Wirecut / EDM", "Welding & Fab", "Surface Grinding", "Buy / Standard"]
+        },
+        "estStandardPartIdr": { "type": "number" },
+        "estAssemblyHours": { "type": "number" },
+        "actualCostIdr": { "type": "number" },
+        "hasAssumption": { "type": "boolean" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "code",
+        "subAssemblyName",
+        "title",
+        "description",
+        "fourMPillar",
+        "priority",
+        "cadTool",
+        "gdtNote",
+        "picPrimary",
+        "picBackup",
+        "deadline",
+        "status",
+        "progressPct",
+        "checklist",
+        "estMaterialIdr",
+        "estMachiningHours",
+        "estProcessType",
+        "estStandardPartIdr",
+        "estAssemblyHours",
+        "hasAssumption",
+        "ownerId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ReviewComment": {
+      "title": "ReviewComment",
+      "description": "Real-time collaboration comment linked to a project brief, task, or CAD review.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "targetType": { "type": "string", "enum": ["brief", "task", "cad"] },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "targetType", "targetId", "text", "createdAt"]
+    },
+    "CadPin": {
+      "title": "CadPin",
+      "description": "Interactive 3D or 2D CAD design review annotation pin.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "viewMode": { "type": "string", "enum": ["3d", "2d"] },
+        "label": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "category": { "type": "string", "enum": ["DFM", "DFA", "DFMA", "GD&T", "Safety"] },
+        "severity": { "type": "string", "enum": ["Red Flag", "Warning", "Info"] },
+        "note": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "posX": { "type": "number" },
+        "posY": { "type": "number" },
+        "posZ": { "type": "number" },
+        "resolved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "authorId",
+        "authorName",
+        "viewMode",
+        "label",
+        "category",
+        "severity",
+        "note",
+        "posX",
+        "posY",
+        "posZ",
+        "resolved",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EngineeringGuides": {
+      "title": "EngineeringGuides",
+      "description": "Supporting PT KMIL engineering guides: DFMEA/PFMEA, Poka-Yoke, Tolerance Stack-Up & FEA, Machine Safety & Ergonomics, Maintainability, Cycle Time Breakdown, CTQ Inspection, and Site Readiness.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "guideMode": { "type": "string", "enum": ["core", "full"] },
+        "targetCycleTimeSec": { "type": "number" },
+        "fmeaItems": { "type": "array" },
+        "pokaYokeItems": { "type": "array" },
+        "toleranceFeaItems": { "type": "array" },
+        "safetyItems": { "type": "array" },
+        "maintainabilityItems": { "type": "array" },
+        "cycleTimeSteps": { "type": "array" },
+        "ctqItems": { "type": "array" },
+        "siteReadinessItems": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "targetCycleTimeSec",
+        "fmeaItems",
+        "pokaYokeItems",
+        "toleranceFeaItems",
+        "safetyItems",
+        "maintainabilityItems",
+        "cycleTimeSteps",
+        "ctqItems",
+        "siteReadinessItems",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Non-PII display profiles for PT KMIL engineering staff."
+    },
+    "/users/{userId}/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/WorkshopRates" },
+      "description": "Owner-scoped hourly machining rates and overhead configuration."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/EngineeringProject" },
+      "description": "Top-level PT KMIL Engineering Work Briefs."
+    },
+    "/projects/{projectId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/SubAssemblyTask" },
+      "description": "Sub-assembly breakdown and real-time engineering task delegation."
+    },
+    "/projects/{projectId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/ReviewComment" },
+      "description": "Real-time team collaboration discussion thread."
+    },
+    "/projects/{projectId}/cadPins/{pinId}": {
+      "schema": { "$ref": "#/entities/CadPin" },
+      "description": "Interactive 2D/3D CAD review annotation pins."
+    },
+    "/projects/{projectId}/guides/{guideId}": {
+      "schema": { "$ref": "#/entities/EngineeringGuides" },
+      "description": "Extended engineering quality, safety, cycle time, CTQ, and site readiness modules."
+    }
+  }
+}
