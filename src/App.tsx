@@ -23,6 +23,7 @@ import {
   Calculator,
   ChevronDown,
   ClipboardList,
+  DatabaseBackup,
   FileText,
   Layers,
   LogOut,
@@ -81,6 +82,7 @@ import {
 } from './components/EngineeringGuidesTab';
 import { PrintBriefSheet } from './components/PrintBriefSheet';
 import { WhatsAppModal } from './components/WhatsAppModal';
+import { BackupRestoreModal } from './components/BackupRestoreModal';
 import { EditableText } from './components/EditableText';
 import {
   LandingCopy,
@@ -126,6 +128,7 @@ function MainApp() {
   const [cadSnapshotUrl, setCadSnapshotUrl] = useState<string | null>(null);
   const [cadModelLabel, setCadModelLabel] = useState<string>('');
   const [driveConnected, setDriveConnected] = useState(false);
+  const [backupModalOpen, setBackupModalOpen] = useState(false);
 
   const notify = (msg: string) => {
     setToast(msg);
@@ -1327,8 +1330,18 @@ function MainApp() {
             </div>
           </div>
 
-          {activeProject && (
-            <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setBackupModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-lg hover:bg-indigo-100 whitespace-nowrap shadow-xs"
+              title="Backup & Restore semua data"
+            >
+              <DatabaseBackup className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">Backup / Restore</span>
+            </button>
+            {activeProject && (
+              <>
               <button
                 type="button"
                 onClick={() => setWaModalOpen(true)}
@@ -1419,8 +1432,9 @@ function MainApp() {
                   </button>
                 </div>
               )}
-            </div>
-          )}
+              </>
+            )}
+          </div>
         </header>
 
         {/* Vibrant Sub-nav Tabs */}
@@ -1720,6 +1734,20 @@ function MainApp() {
           onPrintWhatsapp={() => triggerPrint('whatsapp')}
         />
       )}
+
+      <BackupRestoreModal
+        open={backupModalOpen}
+        onClose={() => setBackupModalOpen(false)}
+        user={user}
+        displayName={displayName}
+        projects={projects}
+        rates={rates}
+        onRestored={(res) => {
+          notify(
+            `Restore selesai: ${res.restoredProjects} proyek, ${res.restoredTasks} tugas dipulihkan.`,
+          );
+        }}
+      />
 
       {/* Toast Feedback */}
       {toast && (
