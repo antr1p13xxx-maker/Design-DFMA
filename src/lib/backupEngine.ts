@@ -17,7 +17,16 @@ import { clampStr, db, firebaseConfig, makeSafeId } from './firebase';
 
 export const BACKUP_APP_ID = 'Design DFMA Studio';
 export const BACKUP_SCHEMA_VERSION = 1;
-export const MAX_BACKUP_FILE_BYTES = 20 * 1024 * 1024; // 20 MB
+export const MAX_BACKUP_FILE_BYTES = 100 * 1024 * 1024; // 100 MB (uncompressed JSON limit)
+export const MAX_COMPRESSED_FILE_BYTES = 50 * 1024 * 1024; // 50 MB (.json.gz limit)
+
+export function supportsGzipStream(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof CompressionStream !== 'undefined' &&
+    typeof DecompressionStream !== 'undefined'
+  );
+}
 
 export interface BackupRecord {
   originalId: string;
@@ -201,17 +210,61 @@ export async function exportAllDataBackup(
   return { backup, fileName, summary: summarizeBackup(backup) };
 }
 
-export function downloadBackupJson(backup: DfmaBackupFile, fileName: string): void {
-  const json = JSON.stringify(backup, null, 2);
-  const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+export async function downloadBackupJson(
+  backup: DfmaBackupFile,
+  fileName: string,
+  compress = false,
+): Promise<string> {
+  // Compact JSON cuts file size ~35-45% compared to pretty-printed JSON for large backups
+  const json = JSON.stringify(backup);
+  let blob: Blob;
+  let finalName = fileName;
+
+  if (compress && supportsGzipStream()) {
+    const inputStream = new Blob([json], { type: 'application/json;charset=utf-8' }).stream();
+    const compressedStream = inputStream.pipeThrough(new CompressionStream('gzip'));
+    blob = await new Response(compressedStream).blob();
+    finalName = fileName.endsWith('.gz') ? fileName : `${fileName}.gz`;
+  } else {
+    blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+  }
+
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = fileName;
+  a.download = finalName;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+  return finalName;
+}
+
+export async function readBackupFileText(file: File): Promise<string> {
+  const isGzip =
+    file.name.toLowerCase().endsWith('.gz') ||
+    file.type === 'application/gzip' ||
+    file.type === 'application/x-gzip';
+
+  if (isGzip) {
+    if (file.size > MAX_COMPRESSED_FILE_BYTES) {
+      throw new Error('Ukuran file backup terkompresi melebihi batas 50 MB.');
+    }
+    if (!supportsGzipStream()) {
+      throw new Error('Browser ini belum mendukung ekstraksi file .gz. Gunakan file backup .json.');
+    }
+    const decompressedStream = file.stream().pipeThrough(new DecompressionStream('gzip'));
+    const text = await new Response(decompressedStream).text();
+    if (text.length > MAX_BACKUP_FILE_BYTES) {
+      throw new Error('Isi file backup setelah diekstrak melebihi batas 100 MB.');
+    }
+    return text;
+  }
+
+  if (file.size > MAX_BACKUP_FILE_BYTES) {
+    throw new Error('Ukuran file backup melebihi batas 100 MB.');
+  }
+  return file.text();
 }
 
 export function summarizeBackup(backup: DfmaBackupFile): BackupSummary {
@@ -233,7 +286,7 @@ export function parseAndValidateBackupFile(rawText: string): {
   summary: BackupSummary;
 } {
   if (rawText.length > MAX_BACKUP_FILE_BYTES) {
-    throw new Error('Ukuran file backup melebihi batas 20 MB.');
+    throw new Error('Ukuran file backup melebihi batas 100 MB.');
   }
 
   let parsed: unknown;

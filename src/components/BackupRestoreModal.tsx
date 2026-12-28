@@ -19,7 +19,9 @@ import {
   downloadBackupJson,
   exportAllDataBackup,
   parseAndValidateBackupFile,
+  readBackupFileText,
   restoreBackupData,
+  supportsGzipStream,
 } from '../lib/backupEngine';
 
 interface Props {
@@ -52,6 +54,7 @@ export function BackupRestoreModal({
   const [selectedFileName, setSelectedFileName] = useState('');
   const [restoreRates, setRestoreRates] = useState(true);
   const [markSuffix, setMarkSuffix] = useState(true);
+  const [compressBackup, setCompressBackup] = useState(() => supportsGzipStream());
   const [restoreReport, setRestoreReport] = useState<RestoreResult | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -70,9 +73,9 @@ export function BackupRestoreModal({
         rates,
         (msg) => setProgressText(msg),
       );
-      downloadBackupJson(backup, fileName);
+      const finalName = await downloadBackupJson(backup, fileName, compressBackup);
       setExportSuccess(
-        `Backup tersimpan: ${fileName} (${summary.projectCount} proyek, ${summary.taskCount} tugas, ${summary.guideCount} panduan, ${summary.pinCount} pin CAD, ${summary.commentCount} catatan).`,
+        `Backup tersimpan: ${finalName} (${summary.projectCount} proyek, ${summary.taskCount} tugas, ${summary.guideCount} panduan, ${summary.pinCount} pin CAD, ${summary.commentCount} catatan).`,
       );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal membuat file backup.');
@@ -82,32 +85,25 @@ export function BackupRestoreModal({
     }
   };
 
-  const handlePickFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePickFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setErrorMsg('');
     setRestoreReport(null);
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const text = String(reader.result || '');
-        const { backup, summary } = parseAndValidateBackupFile(text);
-        setParsedBackup(backup);
-        setParsedSummary(summary);
-        setSelectedFileName(file.name);
-        setRestoreRates(summary.hasWorkshopRates);
-      } catch (err) {
-        setParsedBackup(null);
-        setParsedSummary(null);
-        setSelectedFileName('');
-        setErrorMsg(err instanceof Error ? err.message : 'File backup tidak valid.');
-      }
-    };
-    reader.onerror = () => {
-      setErrorMsg('Gagal membaca file yang dipilih.');
-    };
-    reader.readAsText(file);
+    try {
+      const text = await readBackupFileText(file);
+      const { backup, summary } = parseAndValidateBackupFile(text);
+      setParsedBackup(backup);
+      setParsedSummary(summary);
+      setSelectedFileName(file.name);
+      setRestoreRates(summary.hasWorkshopRates);
+    } catch (err) {
+      setParsedBackup(null);
+      setParsedSummary(null);
+      setSelectedFileName('');
+      setErrorMsg(err instanceof Error ? err.message : 'File backup tidak valid.');
+    }
   };
 
   const handleRestore = async () => {
@@ -210,6 +206,20 @@ export function BackupRestoreModal({
               </button>
             </div>
 
+            {supportsGzipStream() && (
+              <label className="flex items-center gap-2 text-[11px] text-indigo-900 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={compressBackup}
+                  onChange={(e) => setCompressBackup(e.target.checked)}
+                  className="rounded border-indigo-300 text-indigo-600"
+                />
+                <span>
+                  Kompresi otomatis (<code>.json.gz</code>) — hemat ukuran file jauh lebih besar untuk banyak proyek
+                </span>
+              </label>
+            )}
+
             {exportSuccess && (
               <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-[11px] flex items-start gap-2">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
@@ -233,7 +243,7 @@ export function BackupRestoreModal({
             <input
               ref={fileInputRef}
               type="file"
-              accept="application/json,.json"
+              accept="application/json,.json,application/gzip,.gz"
               onChange={handlePickFile}
               className="hidden"
             />
@@ -246,8 +256,8 @@ export function BackupRestoreModal({
                 className="w-full py-5 px-4 border-2 border-dashed border-emerald-300 hover:border-emerald-500 bg-white/80 hover:bg-emerald-50/50 rounded-xl flex flex-col items-center justify-center gap-1.5 text-emerald-900 transition-colors"
               >
                 <FileJson className="w-6 h-6 text-emerald-600" />
-                <span className="font-semibold">Pilih file backup (.json)</span>
-                <span className="text-[10px] text-slate-500">Maksimal 20 MB</span>
+                <span className="font-semibold">Pilih file backup (.json atau .json.gz)</span>
+                <span className="text-[10px] text-slate-500">Maksimal 100 MB (atau 50 MB terkompresi .gz)</span>
               </button>
             ) : (
               <div className="p-3.5 rounded-xl bg-white border border-emerald-200 space-y-3">
