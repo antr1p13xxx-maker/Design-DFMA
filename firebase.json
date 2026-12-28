@@ -1,6 +1,6 @@
 {
   "firestore": {
-    "database": "ai-studio-42d07299-333b-4e58-9a81-442dd00ff4e8",
+    "database": "(default)",
     "rules": "firestore.rules",
     "indexes": "firestore.indexes.json"
   },
@@ -18,6 +18,15 @@
       }
     ],
     "headers": [
+      {
+        "source": "**",
+        "headers": [
+          {
+            "key": "Cross-Origin-Opener-Policy",
+            "value": "same-origin-allow-popups"
+          }
+        ]
+      },
       {
         "source": "**/*.@(js|css|svg|png|jpg|jpeg|webp|woff2)",
         "headers": [

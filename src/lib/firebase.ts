@@ -7,29 +7,64 @@ import {
   User,
 } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import aiStudioConfig from '../../firebase-applet-config.json';
 
 // ============================================================
-// KONFIGURASI FIREBASE MANUAL (EDIT LANGSUNG DI SINI)
-// Salin nilai dari Firebase Console:
-// Project Settings > General > Your apps > Web app > Config
+// KONFIGURASI FIREBASE (EDIT MANUAL ATAU VIA ENV VARS VERCEL)
+// Prioritas:
+// 1. Environment Variable VITE_FIREBASE_* (jika diisi)
+// 2. Preview AI Studio (ais-dev / ais-pre *.run.app) -> firebase-applet-config.json
+//    (supaya login Google langsung berjalan di preview tanpa error unauthorized-domain)
+// 3. Vercel / produksi / lokal -> nilai manual proyek `design-dfma` di bawah.
 // ============================================================
-export const firebaseConfig = {
-  apiKey: 'AIzaSyDhEkWL_DlBrs5e_ZUbbJZVujUUlbPvgn8',
-  authDomain: 'the-fiber-m3rp2.firebaseapp.com',
-  projectId: 'the-fiber-m3rp2',
-  storageBucket: 'the-fiber-m3rp2.firebasestorage.app',
-  messagingSenderId: '631690454902',
-  appId: '1:631690454902:web:09d86eab902732ea893c57',
-  measurementId: '',
+const env = import.meta.env;
+
+const isAiStudioPreview =
+  typeof window !== 'undefined' &&
+  /^ais-(dev|pre)-/.test(window.location.hostname) &&
+  window.location.hostname.endsWith('.run.app');
+
+const useAiStudioPreviewConfig = !env.VITE_FIREBASE_PROJECT_ID && isAiStudioPreview;
+
+const productionFirebaseConfig = {
+  apiKey: env.VITE_FIREBASE_API_KEY || 'AIzaSyCMpe3yfUy-e9dsUb-6GHshXUJGOnqONlQ',
+  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN || 'design-dfma.firebaseapp.com',
+  projectId: env.VITE_FIREBASE_PROJECT_ID || 'design-dfma',
+  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET || 'design-dfma.firebasestorage.app',
+  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID || '75097336405',
+  appId: env.VITE_FIREBASE_APP_ID || '1:75097336405:web:751e2385d2dfc4b79a02dc',
+  ...(env.VITE_FIREBASE_MEASUREMENT_ID
+    ? { measurementId: env.VITE_FIREBASE_MEASUREMENT_ID }
+    : {}),
 };
 
-// ID Database Firestore:
-// - Gunakan 'ai-studio-42d07299-333b-4e58-9a81-442dd00ff4e8' untuk database proyek ini
-// - Ganti menjadi '(default)' jika memakai database default baru dari Firebase Console
-export const FIRESTORE_DATABASE_ID: string = 'ai-studio-42d07299-333b-4e58-9a81-442dd00ff4e8';
+export const firebaseConfig = useAiStudioPreviewConfig
+  ? {
+      apiKey: aiStudioConfig.apiKey,
+      authDomain: aiStudioConfig.authDomain,
+      projectId: aiStudioConfig.projectId,
+      storageBucket: aiStudioConfig.storageBucket,
+      messagingSenderId: aiStudioConfig.messagingSenderId,
+      appId: aiStudioConfig.appId,
+      ...(aiStudioConfig.measurementId
+        ? { measurementId: aiStudioConfig.measurementId }
+        : {}),
+    }
+  : productionFirebaseConfig;
 
-// Scope Google Drive (hapus baris googleProvider.addScope di bawah jika tidak memakai Drive)
+// ID Database Firestore:
+// - Di preview AI Studio: 'ai-studio-42d07299-333b-4e58-9a81-442dd00ff4e8'
+// - Di Vercel / proyek design-dfma: '(default)'
+// - Atau override lewat VITE_FIRESTORE_DATABASE_ID di Vercel
+export const FIRESTORE_DATABASE_ID: string =
+  env.VITE_FIRESTORE_DATABASE_ID ||
+  (useAiStudioPreviewConfig
+    ? 'ai-studio-42d07299-333b-4e58-9a81-442dd00ff4e8'
+    : '(default)');
+
+// Scope Google Drive (set VITE_ENABLE_GOOGLE_DRIVE=false di Vercel jika belum mengaktifkan Drive API)
 export const GOOGLE_DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+export const ENABLE_GOOGLE_DRIVE: boolean = env.VITE_ENABLE_GOOGLE_DRIVE !== 'false';
 // ============================================================
 
 const app = initializeApp(firebaseConfig);
@@ -43,7 +78,9 @@ export const basicGoogleProvider = new GoogleAuthProvider();
 basicGoogleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export const googleProvider = new GoogleAuthProvider();
-googleProvider.addScope(GOOGLE_DRIVE_SCOPE);
+if (ENABLE_GOOGLE_DRIVE) {
+  googleProvider.addScope(GOOGLE_DRIVE_SCOPE);
+}
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 // In-memory only cache for Google Drive access token (never localStorage/sessionStorage)
