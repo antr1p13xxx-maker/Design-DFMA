@@ -5,6 +5,7 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  Wand2,
   X,
 } from 'lucide-react';
 import {
@@ -63,6 +64,8 @@ export function GembaBriefModal({ open, onClose, onCreateFromBrief }: Props) {
   const [imageMimeType, setImageMimeType] = useState('');
 
   const [generating, setGenerating] = useState(false);
+  const [autofilling, setAutofilling] = useState(false);
+  const [autofillNotice, setAutofillNotice] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -108,6 +111,74 @@ export function GembaBriefModal({ open, onClose, onCreateFromBrief }: Props) {
     setImageBase64('');
     setImageMimeType('');
     if (fileRef.current) fileRef.current.value = '';
+  };
+
+  const handleAutofillMeta = async () => {
+    setErrorMsg('');
+    setAutofillNotice('');
+    if (rawGembaNotes.trim().length < 5 && !imageBase64) {
+      setErrorMsg('Tempel catatan customer/WA atau lampirkan foto/sketsa terlebih dahulu untuk Isi Otomatis AI.');
+      return;
+    }
+
+    setAutofilling(true);
+    try {
+      const res = await fetch('/api/autofill-project-meta', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          rawGembaNotes: rawGembaNotes.trim(),
+          imageBase64,
+          imageMimeType,
+        }),
+      });
+      const rawText = await res.text();
+      let data: {
+        error?: string;
+        meta?: {
+          customerName?: string;
+          projectTitle?: string;
+          projectType?: ProjectType;
+          leadTimeWeeks?: number;
+          targetBudgetIdr?: number;
+          cadSoftware?: string;
+          camSoftware?: string;
+          extractedNotes?: string;
+          missingFields?: string[];
+        };
+      } = {};
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        throw new Error(`Respons server tidak valid (${res.status}).`);
+      }
+      if (!res.ok || !data?.meta) {
+        throw new Error(data?.error || 'Gagal menganalisa catatan dengan AI.');
+      }
+
+      const m = data.meta;
+      if (m.customerName) setCustomerName(m.customerName);
+      if (m.projectTitle) setProjectTitle(m.projectTitle);
+      if (m.projectType && PROJECT_TYPES.includes(m.projectType)) setProjectType(m.projectType);
+      if (m.leadTimeWeeks && m.leadTimeWeeks > 0) setLeadTimeWeeks(String(m.leadTimeWeeks));
+      if (m.targetBudgetIdr && m.targetBudgetIdr > 0) setTargetBudgetIdr(String(m.targetBudgetIdr));
+      if (m.cadSoftware) setCadSoftware(m.cadSoftware);
+      if (m.camSoftware) setCamSoftware(m.camSoftware);
+      if (m.extractedNotes && rawGembaNotes.trim().length < 15) {
+        setRawGembaNotes(m.extractedNotes);
+      }
+
+      const missing = Array.isArray(m.missingFields) ? m.missingFields : [];
+      setAutofillNotice(
+        missing.length > 0
+          ? `Kolom otomatis terisi dan tetap bisa diedit. Data belum ditemukan di input (cek manual): ${missing.join(', ')}.`
+          : 'Semua kolom otomatis terisi dari analisis AI — silakan tinjau atau edit sebelum Generate Work Brief.',
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal mengisi form otomatis.');
+    } finally {
+      setAutofilling(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -221,15 +292,41 @@ export function GembaBriefModal({ open, onClose, onCreateFromBrief }: Props) {
             <span className="text-xs text-[#475569]">
               Standar persona: Senior Mechanical Engineering Manager · PT KMIL
             </span>
-            <button
-              type="button"
-              onClick={handleLoadSample}
-              disabled={generating}
-              className="text-xs font-medium text-[#1D4ED8] hover:text-[#1E40AF] underline underline-offset-4 whitespace-nowrap"
-            >
-              Isi contoh kasus SPM auto-press bushing
-            </button>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={handleAutofillMeta}
+                disabled={generating || autofilling}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100 disabled:opacity-60 transition-colors whitespace-nowrap"
+              >
+                {autofilling ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Menganalisa Form...
+                  </>
+                ) : (
+                  <>
+                    <Wand2 className="w-3.5 h-3.5" />
+                    Isi Otomatis Form (AI)
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={handleLoadSample}
+                disabled={generating || autofilling}
+                className="text-xs font-medium text-[#1D4ED8] hover:text-[#1E40AF] underline underline-offset-4 whitespace-nowrap"
+              >
+                Isi contoh kasus SPM
+              </button>
+            </div>
           </div>
+
+          {autofillNotice && (
+            <div className="p-3 text-xs text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg">
+              {autofillNotice}
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>

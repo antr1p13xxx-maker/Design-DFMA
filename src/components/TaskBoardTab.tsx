@@ -8,11 +8,13 @@ import {
   Plus,
   Printer,
   Send,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
 import {
   ChecklistItem,
+  EngineeringProject,
   FourMPillar,
   PriorityLevel,
   ProcessType,
@@ -20,8 +22,10 @@ import {
   SubAssemblyTask,
   TaskStatus,
 } from '../types/engineering';
+import { AiSectionAssistModal, DraftTaskItem } from './AiSectionAssistModal';
 
 interface Props {
+  project?: EngineeringProject;
   tasks: SubAssemblyTask[];
   comments: ReviewComment[];
   canDelete: (task: SubAssemblyTask) => boolean;
@@ -62,6 +66,7 @@ function pillarAccentBar(p: FourMPillar): string {
 }
 
 export function TaskBoardTab({
+  project,
   tasks,
   comments,
   canDelete,
@@ -79,6 +84,7 @@ export function TaskBoardTab({
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [commentInput, setCommentInput] = useState('');
   const [showAddForm, setShowAddForm] = useState(false);
+  const [showAiAssist, setShowAiAssist] = useState(false);
 
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const [taskDraft, setTaskDraft] = useState<Partial<SubAssemblyTask>>({});
@@ -256,6 +262,16 @@ export function TaskBoardTab({
             <Printer className="w-3.5 h-3.5" />
             Cetak PDF
           </button>
+          {project && (
+            <button
+              type="button"
+              onClick={() => setShowAiAssist(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-xl hover:bg-indigo-100 whitespace-nowrap"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              Bantu Isi AI
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setShowAddForm((v) => !v)}
@@ -896,6 +912,45 @@ export function TaskBoardTab({
           </aside>
         )}
       </div>
+
+      {project && (
+        <AiSectionAssistModal
+          open={showAiAssist}
+          onClose={() => setShowAiAssist(false)}
+          section="tasks"
+          project={project}
+          nextCodeHint={`${tasks.length + 1}.0`}
+          existingSummary={tasks.map((t) => `${t.code} ${t.subAssemblyName}: ${t.title}`)}
+          onApplyTasks={async (drafts: DraftTaskItem[]) => {
+            const baseDate = new Date();
+            for (const d of drafts) {
+              const due = new Date(baseDate.getTime() + Math.max(1, d.deadlineOffsetDays) * 86400000);
+              await onCreateTask({
+                code: d.code,
+                subAssemblyName: d.subAssemblyName,
+                title: d.title,
+                description: d.description,
+                fourMPillar: d.fourMPillar,
+                priority: d.priority,
+                cadTool: d.cadTool,
+                gdtNote: d.gdtNote,
+                picPrimary: d.picPrimary,
+                picBackup: d.picBackup,
+                deadline: due.toISOString().slice(0, 10),
+                status: 'To Do',
+                progressPct: 0,
+                checklist: d.checklist.map((text) => ({ text, done: false })),
+                estMaterialIdr: d.estMaterialIdr,
+                estMachiningHours: d.estMachiningHours,
+                estProcessType: d.estProcessType,
+                estStandardPartIdr: d.estStandardPartIdr,
+                estAssemblyHours: d.estAssemblyHours,
+                hasAssumption: d.hasAssumption,
+              });
+            }
+          }}
+        />
+      )}
     </div>
   );
 }

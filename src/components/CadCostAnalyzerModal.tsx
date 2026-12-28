@@ -7,12 +7,17 @@ import {
   Image as ImageIcon,
   Lightbulb,
   Loader2,
+  Plus,
+  RotateCcw,
   Sparkles,
+  Trash2,
   X,
 } from 'lucide-react';
 import {
   CadCostEstimateResult,
+  CadCostLineItem,
   CadGeometryMetrics,
+  ProcessType,
   ProjectCostAddons,
   ProjectType,
   WorkshopRates,
@@ -54,6 +59,15 @@ const FINISHING_PRESETS = [
   'Passivation (Stainless)',
 ];
 
+const PROCESS_OPTIONS: ProcessType[] = [
+  'CNC Milling',
+  'CNC Turning',
+  'Wirecut / EDM',
+  'Welding & Fab',
+  'Surface Grinding',
+  'Buy / Standard',
+];
+
 export function CadCostAnalyzerModal({
   open,
   onClose,
@@ -80,6 +94,7 @@ export function CadCostAnalyzerModal({
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState<CadCostEstimateResult | null>(null);
+  const [initialResult, setInitialResult] = useState<CadCostEstimateResult | null>(null);
 
   const effectiveMetrics = useMemo<CadGeometryMetrics | null>(() => {
     if (viewMode !== '3d' || !rawMetrics) return null;
@@ -224,7 +239,15 @@ export function CadCostAnalyzerModal({
       if (!resp.ok || !data?.estimate) {
         throw new Error(data?.error || 'Analisa harga gagal diproses server.');
       }
-      setResult(data.estimate);
+      const cloned: CadCostEstimateResult = {
+        ...data.estimate,
+        lineItems: data.estimate.lineItems.map((li) => ({ ...li })),
+      };
+      setInitialResult(cloned);
+      setResult({
+        ...cloned,
+        lineItems: cloned.lineItems.map((li) => ({ ...li })),
+      });
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Gagal menganalisa gambar CAD.',
@@ -232,6 +255,64 @@ export function CadCostAnalyzerModal({
     } finally {
       setAnalyzing(false);
     }
+  };
+
+  const updateResultField = <K extends keyof CadCostEstimateResult>(
+    key: K,
+    value: CadCostEstimateResult[K],
+  ) => {
+    setResult((prev) => (prev ? { ...prev, [key]: value } : prev));
+  };
+
+  const updateLineItem = (idx: number, patch: Partial<CadCostLineItem>) => {
+    setResult((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        lineItems: prev.lineItems.map((item, i) =>
+          i === idx ? { ...item, ...patch } : item,
+        ),
+      };
+    });
+  };
+
+  const addLineItem = () => {
+    setResult((prev) => {
+      if (!prev) return prev;
+      const nextNum = prev.lineItems.length + 1;
+      const newItem: CadCostLineItem = {
+        code: `${nextNum}.0`,
+        partName: `Komponen Baru ${nextNum}`,
+        processType: 'CNC Milling',
+        materialSpec: material === 'Otomatis / Belum Pasti' ? 'SS400 / S45C' : material,
+        estMaterialIdr: 0,
+        estMachiningHours: 0,
+        estStandardPartIdr: 0,
+        estAssemblyHours: 0,
+        gdtNote: '',
+        costDriverNote: '',
+        hasAssumption: false,
+      };
+      return { ...prev, lineItems: [...prev.lineItems, newItem] };
+    });
+  };
+
+  const removeLineItem = (idx: number) => {
+    setResult((prev) => {
+      if (!prev || prev.lineItems.length <= 1) return prev;
+      return {
+        ...prev,
+        lineItems: prev.lineItems.filter((_, i) => i !== idx),
+      };
+    });
+  };
+
+  const handleResetEdits = () => {
+    if (!initialResult) return;
+    setResult({
+      ...initialResult,
+      lineItems: initialResult.lineItems.map((li) => ({ ...li })),
+    });
   };
 
   const handleApply = async () => {
@@ -447,10 +528,12 @@ export function CadCostAnalyzerModal({
           {result && computedSummary && (
             <div className="space-y-5 pt-2 border-t border-slate-200">
               {/* Summary Banner */}
-              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 bg-gradient-to-r from-emerald-50 via-teal-50 to-sky-50 border border-emerald-200 rounded-xl p-4">
-                <div className="space-y-1.5 min-w-0">
+              <div className="bg-gradient-to-r from-emerald-50 via-teal-50 to-sky-50 border border-emerald-200 rounded-xl p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-sm font-bold text-[#0F172A]">Hasil Analisa Estimasi Detail</h3>
+                    <h3 className="text-sm font-bold text-[#0F172A]">
+                      Hasil Analisa AI (Dapat Diedit Langsung)
+                    </h3>
                     <span
                       className={`px-2 py-0.5 text-[10px] font-bold rounded-full border ${
                         result.confidenceLevel === 'Tinggi'
@@ -463,10 +546,41 @@ export function CadCostAnalyzerModal({
                       Akurasi: {result.confidenceLevel}
                     </span>
                   </div>
-                  <p className="text-xs text-slate-700 leading-relaxed">{result.partSummary}</p>
-                  <div className="text-[11px] text-slate-600 pt-0.5">
-                    <strong>Material:</strong> {result.materialRecommendation} · <strong>Rute Proses:</strong> {result.processRoute}
-                  </div>
+                  <button
+                    type="button"
+                    onClick={handleResetEdits}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    Reset ke Hasil Awal AI
+                  </button>
+                </div>
+
+                <textarea
+                  rows={2}
+                  value={result.partSummary}
+                  onChange={(e) => updateResultField('partSummary', e.target.value)}
+                  className="w-full px-2.5 py-1.5 text-xs text-slate-800 bg-white/90 border border-emerald-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                />
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[11px]">
+                  <label className="space-y-1">
+                    <span className="font-semibold text-slate-700">Rekomendasi Material</span>
+                    <input
+                      type="text"
+                      value={result.materialRecommendation}
+                      onChange={(e) => updateResultField('materialRecommendation', e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs bg-white/90 border border-emerald-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="font-semibold text-slate-700">Rute Proses</span>
+                    <input
+                      type="text"
+                      value={result.processRoute}
+                      onChange={(e) => updateResultField('processRoute', e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs bg-white/90 border border-emerald-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                    />
+                  </label>
                 </div>
               </div>
 
@@ -514,21 +628,51 @@ export function CadCostAnalyzerModal({
                 </div>
               </div>
 
-              {/* Hidden Costs Strip */}
+              {/* Hidden Costs Strip (Editable) */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-                <div className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
-                  <span className="text-slate-600">CAD/CAM Eng ({result.estDesignHours} jam)</span>
-                  <span className="font-mono font-bold text-[#0F172A]">{formatIdr(computedSummary.designCost)}</span>
+                <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600">
+                    <span>CAD/CAM Eng (jam)</span>
+                    <span className="font-mono font-semibold text-[#0F172A]">{formatCompactIdr(computedSummary.designCost)}</span>
+                  </div>
+                  <input
+                    type="number"
+                    min={0}
+                    step={0.5}
+                    value={result.estDesignHours}
+                    onChange={(e) =>
+                      updateResultField('estDesignHours', Math.max(0, Number(e.target.value) || 0))
+                    }
+                    className="w-full px-2 py-1 text-xs font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                  />
                 </div>
-                <div className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
-                  <span className="text-slate-600 truncate" title={result.surfaceTreatmentNote}>
-                    Heat Treat / Finishing
-                  </span>
-                  <span className="font-mono font-bold text-[#0F172A] shrink-0">{formatIdr(computedSummary.surfaceCost)}</span>
+                <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
+                  <div className="text-[11px] text-slate-600 truncate" title={result.surfaceTreatmentNote}>
+                    Heat Treat / Finishing (IDR)
+                  </div>
+                  <input
+                    type="number"
+                    min={0}
+                    step={50000}
+                    value={result.surfaceTreatmentIdr}
+                    onChange={(e) =>
+                      updateResultField('surfaceTreatmentIdr', Math.max(0, Math.round(Number(e.target.value) || 0)))
+                    }
+                    className="w-full px-2 py-1 text-xs font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                  />
                 </div>
-                <div className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
-                  <span className="text-slate-600">Rigging / Kirim / Comm.</span>
-                  <span className="font-mono font-bold text-[#0F172A]">{formatIdr(computedSummary.riggingCost)}</span>
+                <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
+                  <div className="text-[11px] text-slate-600">Rigging / Kirim / Comm. (IDR)</div>
+                  <input
+                    type="number"
+                    min={0}
+                    step={50000}
+                    value={result.riggingCommissioningIdr}
+                    onChange={(e) =>
+                      updateResultField('riggingCommissioningIdr', Math.max(0, Math.round(Number(e.target.value) || 0)))
+                    }
+                    className="w-full px-2 py-1 text-xs font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                  />
                 </div>
               </div>
 
@@ -547,69 +691,175 @@ export function CadCostAnalyzerModal({
                 </div>
               )}
 
-              {/* Detailed Component Table */}
+              {/* Detailed Component Table (Inline Editable) */}
               <div className="border border-slate-200 rounded-xl overflow-hidden">
+                <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-slate-700">
+                    Edit langsung angka/proses di bawah — total HPP &amp; quote dihitung ulang otomatis
+                  </span>
+                  <button
+                    type="button"
+                    onClick={addLineItem}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100 whitespace-nowrap"
+                  >
+                    <Plus className="w-3 h-3" />
+                    Tambah Baris
+                  </button>
+                </div>
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse min-w-[780px] text-xs">
+                  <table className="w-full text-left border-collapse min-w-[920px] text-xs">
                     <thead>
                       <tr className="bg-slate-100 border-b border-slate-200 text-slate-700 font-semibold">
-                        <th className="py-2.5 px-3">Komponen</th>
-                        <th className="py-2.5 px-2.5">Proses</th>
-                        <th className="py-2.5 px-2.5 text-right">Material</th>
-                        <th className="py-2.5 px-2.5 text-right">Jam Mesin</th>
-                        <th className="py-2.5 px-2.5 text-right">Std Part</th>
-                        <th className="py-2.5 px-2.5 text-right">Assy</th>
-                        <th className="py-2.5 px-3 text-right">Subtotal</th>
+                        <th className="py-2 px-2.5 w-[260px]">Kode &amp; Komponen / GD&amp;T</th>
+                        <th className="py-2 px-2 w-[145px]">Proses</th>
+                        <th className="py-2 px-2 text-right w-[125px]">Material (IDR)</th>
+                        <th className="py-2 px-2 text-right w-[90px]">Jam Mesin</th>
+                        <th className="py-2 px-2 text-right w-[125px]">Std Part (IDR)</th>
+                        <th className="py-2 px-2 text-right w-[85px]">Jam Assy</th>
+                        <th className="py-2 px-2.5 text-right w-[120px]">Subtotal</th>
+                        <th className="py-2 px-1.5 w-[38px]"></th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {computedSummary.rows.map((row, idx) => (
-                        <tr key={`${row.code}-${idx}`} className="hover:bg-slate-50/70 align-top">
-                          <td className="py-2.5 px-3">
-                            <div className="font-bold text-[#0F172A]">
-                              <span className="font-mono text-indigo-700 mr-1">{row.code}</span>
-                              {row.partName}
+                        <tr key={idx} className="hover:bg-slate-50/70 align-top">
+                          <td className="py-2 px-2.5 space-y-1">
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="text"
+                                value={row.code}
+                                onChange={(e) => updateLineItem(idx, { code: e.target.value })}
+                                className="w-12 px-1.5 py-1 text-[11px] font-mono font-bold text-indigo-700 bg-white border border-slate-300 rounded focus:outline-none focus:ring-1 focus:ring-emerald-400"
+                              />
+                              <input
+                                type="text"
+                                value={row.partName}
+                                onChange={(e) => updateLineItem(idx, { partName: e.target.value })}
+                                className="flex-1 min-w-0 px-1.5 py-1 text-xs font-semibold text-[#0F172A] bg-white border border-slate-300 rounded focus:outline-none focus:ring-1 focus:ring-emerald-400"
+                              />
                             </div>
-                            <div className="text-[11px] text-slate-500 mt-0.5">
-                              {row.materialSpec} · GD&amp;T: {row.gdtNote}
+                            <div className="grid grid-cols-2 gap-1">
+                              <input
+                                type="text"
+                                value={row.materialSpec}
+                                placeholder="Material"
+                                onChange={(e) => updateLineItem(idx, { materialSpec: e.target.value })}
+                                className="px-1.5 py-0.5 text-[11px] text-slate-600 bg-white border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-emerald-400"
+                              />
+                              <input
+                                type="text"
+                                value={row.gdtNote}
+                                placeholder="GD&T / Toleransi"
+                                onChange={(e) => updateLineItem(idx, { gdtNote: e.target.value })}
+                                className="px-1.5 py-0.5 text-[11px] text-slate-600 bg-white border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-emerald-400"
+                              />
                             </div>
-                            {row.costDriverNote && (
-                              <div className="text-[11px] text-slate-600 mt-0.5">
-                                {row.costDriverNote}
-                              </div>
-                            )}
+                            <input
+                              type="text"
+                              value={row.costDriverNote}
+                              placeholder="Catatan cost driver..."
+                              onChange={(e) => updateLineItem(idx, { costDriverNote: e.target.value })}
+                              className="w-full px-1.5 py-0.5 text-[10px] text-slate-500 bg-white border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-emerald-400"
+                            />
                             {row.hasAssumption && (
-                              <span className="inline-block mt-1 px-1.5 py-0.5 text-[10px] font-mono bg-amber-100 text-amber-800 rounded">
+                              <span className="inline-block px-1.5 py-0.5 text-[10px] font-mono bg-amber-100 text-amber-800 rounded">
                                 [ASSUMPTION]
                               </span>
                             )}
                           </td>
-                          <td className="py-2.5 px-2.5 whitespace-nowrap">
-                            <span className="font-medium text-slate-800">{row.processType}</span>
+                          <td className="py-2 px-2 space-y-1">
+                            <select
+                              value={row.processType}
+                              onChange={(e) =>
+                                updateLineItem(idx, { processType: e.target.value as ProcessType })
+                              }
+                              className="w-full px-1.5 py-1 text-[11px] font-medium text-slate-800 bg-white border border-slate-300 rounded focus:outline-none focus:ring-1 focus:ring-emerald-400"
+                            >
+                              {PROCESS_OPTIONS.map((p) => (
+                                <option key={p} value={p}>
+                                  {p}
+                                </option>
+                              ))}
+                            </select>
                             <div className="text-[10px] font-mono text-slate-500">
                               {formatCompactIdr(row.rate)}/j
                             </div>
                           </td>
-                          <td className="py-2.5 px-2.5 text-right font-mono tabular-nums">
-                            {formatIdr(row.estMaterialIdr)}
+                          <td className="py-2 px-2">
+                            <input
+                              type="number"
+                              min={0}
+                              step={50000}
+                              value={row.estMaterialIdr}
+                              onChange={(e) =>
+                                updateLineItem(idx, {
+                                  estMaterialIdr: Math.max(0, Math.round(Number(e.target.value) || 0)),
+                                })
+                              }
+                              className="w-full px-1.5 py-1 text-right text-xs font-mono tabular-nums bg-white border border-slate-300 rounded focus:outline-none focus:ring-1 focus:ring-emerald-400"
+                            />
                           </td>
-                          <td className="py-2.5 px-2.5 text-right font-mono tabular-nums">
-                            <div>{row.estMachiningHours} j</div>
-                            <div className="text-[10px] text-slate-500">
+                          <td className="py-2 px-2 space-y-0.5">
+                            <input
+                              type="number"
+                              min={0}
+                              step={0.5}
+                              value={row.estMachiningHours}
+                              onChange={(e) =>
+                                updateLineItem(idx, {
+                                  estMachiningHours: Math.max(0, Number(e.target.value) || 0),
+                                })
+                              }
+                              className="w-full px-1.5 py-1 text-right text-xs font-mono tabular-nums bg-white border border-slate-300 rounded focus:outline-none focus:ring-1 focus:ring-emerald-400"
+                            />
+                            <div className="text-[10px] text-right font-mono text-slate-500">
                               {formatCompactIdr(row.machiningCost)}
                             </div>
                           </td>
-                          <td className="py-2.5 px-2.5 text-right font-mono tabular-nums">
-                            {formatIdr(row.estStandardPartIdr)}
+                          <td className="py-2 px-2">
+                            <input
+                              type="number"
+                              min={0}
+                              step={50000}
+                              value={row.estStandardPartIdr}
+                              onChange={(e) =>
+                                updateLineItem(idx, {
+                                  estStandardPartIdr: Math.max(0, Math.round(Number(e.target.value) || 0)),
+                                })
+                              }
+                              className="w-full px-1.5 py-1 text-right text-xs font-mono tabular-nums bg-white border border-slate-300 rounded focus:outline-none focus:ring-1 focus:ring-emerald-400"
+                            />
                           </td>
-                          <td className="py-2.5 px-2.5 text-right font-mono tabular-nums">
-                            <div>{row.estAssemblyHours} j</div>
-                            <div className="text-[10px] text-slate-500">
+                          <td className="py-2 px-2 space-y-0.5">
+                            <input
+                              type="number"
+                              min={0}
+                              step={0.5}
+                              value={row.estAssemblyHours}
+                              onChange={(e) =>
+                                updateLineItem(idx, {
+                                  estAssemblyHours: Math.max(0, Number(e.target.value) || 0),
+                                })
+                              }
+                              className="w-full px-1.5 py-1 text-right text-xs font-mono tabular-nums bg-white border border-slate-300 rounded focus:outline-none focus:ring-1 focus:ring-emerald-400"
+                            />
+                            <div className="text-[10px] text-right font-mono text-slate-500">
                               {formatCompactIdr(row.assemblyCost)}
                             </div>
                           </td>
-                          <td className="py-2.5 px-3 text-right font-mono font-bold tabular-nums text-[#0F172A]">
+                          <td className="py-2.5 px-2.5 text-right font-mono font-bold tabular-nums text-[#0F172A] whitespace-nowrap">
                             {formatIdr(row.directSubtotal)}
+                          </td>
+                          <td className="py-2 px-1.5 text-center">
+                            <button
+                              type="button"
+                              disabled={result.lineItems.length <= 1}
+                              onClick={() => removeLineItem(idx)}
+                              className="p-1 text-slate-400 hover:text-rose-600 disabled:opacity-30"
+                              title="Hapus baris"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
                           </td>
                         </tr>
                       ))}

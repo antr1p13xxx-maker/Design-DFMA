@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Check, CheckCircle2, Circle, Pencil, Plus, Printer, Trash2, X } from 'lucide-react';
+import { Check, CheckCircle2, Circle, Pencil, Plus, Printer, Sparkles, Trash2, X } from 'lucide-react';
 import { DfmaItem, EngineeringProject, MakeOrBuy } from '../types/engineering';
+import { AiSectionAssistModal } from './AiSectionAssistModal';
 
 interface Props {
   project: EngineeringProject;
@@ -11,6 +12,7 @@ interface Props {
 export function DfmaMatrixTab({ project, onUpdateDfmaItems, onPrintDfma }: Props) {
   const [filter, setFilter] = useState<'ALL' | MakeOrBuy>('ALL');
   const [showAdd, setShowAdd] = useState(false);
+  const [showAiAssist, setShowAiAssist] = useState(false);
   const [newItem, setNewItem] = useState<DfmaItem>({
     area: '',
     dfmNote: '',
@@ -100,6 +102,14 @@ export function DfmaMatrixTab({ project, onUpdateDfmaItems, onPrintDfma }: Props
           >
             <Printer className="w-3.5 h-3.5" />
             Cetak PDF
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowAiAssist(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-xl hover:bg-indigo-100 whitespace-nowrap"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            Bantu Isi AI
           </button>
           <button
             type="button"
@@ -384,6 +394,17 @@ export function DfmaMatrixTab({ project, onUpdateDfmaItems, onPrintDfma }: Props
           </table>
         </div>
       </div>
+
+      <AiSectionAssistModal
+        open={showAiAssist}
+        onClose={() => setShowAiAssist(false)}
+        section="dfma"
+        project={project}
+        existingSummary={items.map((i) => `${i.area} (${i.makeOrBuy}): ${i.dfmNote.slice(0, 60)}`)}
+        onApplyDfma={async (newItems) => {
+          await onUpdateDfmaItems([...items, ...newItems]);
+        }}
+      />
     </div>
   );
 }

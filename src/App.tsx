@@ -1586,6 +1586,7 @@ function MainApp() {
               )}
               {activeTab === 'tasks' && (
                 <TaskBoardTab
+                  project={activeProject}
                   tasks={tasks}
                   comments={comments}
                   canDelete={(t) =>

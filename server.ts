@@ -2,7 +2,12 @@ import 'dotenv/config';
 import express, { Request, Response } from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { runAnalyzeCadCost, runGenerateBrief } from './server/aiHandlers';
+import {
+  runAnalyzeCadCost,
+  runAssistSection,
+  runAutofillProjectMeta,
+  runGenerateBrief,
+} from './server/aiHandlers';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -19,6 +24,16 @@ app.post('/api/generate-brief', async (req: Request, res: Response) => {
 
 app.post('/api/analyze-cad-cost', async (req: Request, res: Response) => {
   const result = await runAnalyzeCadCost(req.body);
+  res.status(result.status).json(result.body);
+});
+
+app.post('/api/autofill-project-meta', async (req: Request, res: Response) => {
+  const result = await runAutofillProjectMeta(req.body);
+  res.status(result.status).json(result.body);
+});
+
+app.post('/api/assist-section', async (req: Request, res: Response) => {
+  const result = await runAssistSection(req.body);
   res.status(result.status).json(result.body);
 });
 

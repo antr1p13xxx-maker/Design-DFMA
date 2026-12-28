@@ -9,10 +9,12 @@ import {
   Ruler,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Wrench,
   X,
 } from 'lucide-react';
+import { AiSectionAssistModal, GuideAssistCategory } from './AiSectionAssistModal';
 import {
   CtqInspectionItem,
   CycleTimeStep,
@@ -184,6 +186,7 @@ export function EngineeringGuidesTab({
   const [targetInput, setTargetInput] = useState<string>('0');
   const [initializing, setInitializing] = useState(false);
   const [confirmDeleteAll, setConfirmDeleteAll] = useState(false);
+  const [showAiAssist, setShowAiAssist] = useState(false);
 
   // Add & Edit states for all 8 sub-modules
   const [showAddFmea, setShowAddFmea] = useState(false);
@@ -455,6 +458,14 @@ export function EngineeringGuidesTab({
             })}
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowAiAssist(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-lg hover:bg-indigo-100 whitespace-nowrap"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              Bantu Isi AI
+            </button>
             <button
               type="button"
               onClick={onPrintGuides}
@@ -1143,6 +1154,113 @@ export function EngineeringGuidesTab({
           )}
         </div>
       </div>
+
+      <AiSectionAssistModal
+        open={showAiAssist}
+        onClose={() => setShowAiAssist(false)}
+        section="guides"
+        project={project}
+        defaultGuideCategory="fmea"
+        existingSummary={[
+          ...guides.fmeaItems.map((f) => `FMEA ${f.component}: ${f.failureMode}`),
+          ...guides.pokaYokeItems.map((p) => `Poka-Yoke ${p.station}: ${p.potentialError}`),
+          ...guides.safetyItems.map((s) => `Safety ${s.category}: ${s.hazard}`),
+          ...guides.ctqItems.map((c) => `CTQ ${c.feature}`),
+        ]}
+        onApplyGuideItems={async (category: GuideAssistCategory, newItems: Record<string, unknown>[]) => {
+          if (category === 'fmea') {
+            const added = newItems.map((i) => ({
+              type: (i.type === 'PFMEA' ? 'PFMEA' : 'DFMEA') as 'DFMEA' | 'PFMEA',
+              component: String(i.component || 'Komponen'),
+              failureMode: String(i.failureMode || ''),
+              effect: String(i.effect || ''),
+              cause: String(i.cause || ''),
+              severity: clampRating(Number(i.severity) || 6),
+              occurrence: clampRating(Number(i.occurrence) || 4),
+              detection: clampRating(Number(i.detection) || 4),
+              mitigation: String(i.mitigation || ''),
+              status: 'Open' as const,
+            }));
+            await onSaveGuides(toPayload({ fmeaItems: [...guides.fmeaItems, ...added] }));
+          } else if (category === 'pokaYoke') {
+            const added = newItems.map((i) => ({
+              station: String(i.station || ''),
+              potentialError: String(i.potentialError || ''),
+              pokaYokeDevice: String(i.pokaYokeDevice || ''),
+              category: (i.category === 'Deteksi' ? 'Deteksi' : 'Pencegahan') as 'Pencegahan' | 'Deteksi',
+              verified: false,
+            }));
+            await onSaveGuides(toPayload({ pokaYokeItems: [...guides.pokaYokeItems, ...added] }));
+          } else if (category === 'toleranceFea') {
+            const added = newItems.map((i) => ({
+              area: String(i.area || ''),
+              datumAndStackUp: String(i.datumAndStackUp || ''),
+              feaCheckTarget: String(i.feaCheckTarget || ''),
+              minFos: Math.max(0.5, Number(i.minFos) || 2),
+              verified: false,
+            }));
+            await onSaveGuides(toPayload({ toleranceFeaItems: [...guides.toleranceFeaItems, ...added] }));
+          } else if (category === 'safety') {
+            const added = newItems.map((i) => ({
+              category: (i.category === 'Ergonomi' || i.category === 'LOTO'
+                ? i.category
+                : 'Safety ISO 12100') as SafetyErgonomicsItem['category'],
+              hazard: String(i.hazard || ''),
+              controlMeasure: String(i.controlMeasure || ''),
+              standardRef: String(i.standardRef || 'ISO 12100'),
+              verified: false,
+            }));
+            await onSaveGuides(toPayload({ safetyItems: [...guides.safetyItems, ...added] }));
+          } else if (category === 'maintainability') {
+            const added = newItems.map((i) => ({
+              wearPart: String(i.wearPart || ''),
+              replaceInterval: String(i.replaceInterval || ''),
+              accessAndTooling: String(i.accessAndTooling || ''),
+              spareCriticality: (i.spareCriticality === 'Critical' ? 'Critical' : 'Normal') as 'Critical' | 'Normal',
+              stocked: false,
+            }));
+            await onSaveGuides(toPayload({ maintainabilityItems: [...guides.maintainabilityItems, ...added] }));
+          } else if (category === 'cycleTime') {
+            const startNo = guides.cycleTimeSteps.length;
+            const added = newItems.map((i, idx) => ({
+              stepNo: Number(i.stepNo) || startNo + idx + 1,
+              operation: String(i.operation || ''),
+              durationSec: Math.max(0, Number(i.durationSec) || 0),
+              actor: (i.actor === 'Mesin' || i.actor === 'Paralel' ? i.actor : 'Operator') as CycleTimeStep['actor'],
+              note: String(i.note || ''),
+            }));
+            await onSaveGuides(toPayload({ cycleTimeSteps: [...guides.cycleTimeSteps, ...added] }));
+          } else if (category === 'ctq') {
+            const added = newItems.map((i) => ({
+              feature: String(i.feature || ''),
+              specAndGdt: String(i.specAndGdt || ''),
+              measuringTool: String(i.measuringTool || ''),
+              stage: (i.stage === 'EDM / Wirecut' || i.stage === 'Welding' || i.stage === 'Assembly'
+                ? i.stage
+                : 'CNC') as CtqInspectionItem['stage'],
+              checked: false,
+            }));
+            await onSaveGuides(toPayload({ ctqItems: [...guides.ctqItems, ...added] }));
+          } else if (category === 'siteReadiness') {
+            const allowedCats: SiteReadinessItem['category'][] = [
+              'Akses & Rigging',
+              'Listrik',
+              'Udara / Pneumatik',
+              'Coolant / Drain',
+              'Leveling Lantai',
+            ];
+            const added = newItems.map((i) => ({
+              category: allowedCats.includes(i.category as SiteReadinessItem['category'])
+                ? (i.category as SiteReadinessItem['category'])
+                : 'Listrik',
+              requirement: String(i.requirement || ''),
+              owner: (i.owner === 'Customer' ? 'Customer' : 'PT KMIL') as 'PT KMIL' | 'Customer',
+              confirmed: false,
+            }));
+            await onSaveGuides(toPayload({ siteReadinessItems: [...guides.siteReadinessItems, ...added] }));
+          }
+        }}
+      />
     </div>
   );
 }

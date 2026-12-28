@@ -714,3 +714,565 @@ export async function runAnalyzeCadCost(body: Record<string, unknown> | null | u
     return mapAiError(err, 'analyze-cad-cost');
   }
 }
+
+const VALID_PROJECT_TYPES = new Set([
+  'SPM',
+  'Jig & Fixture',
+  'Dies',
+  'Precision Machining',
+  'Conveyor & Automation',
+]);
+
+const VALID_CAD_OPTIONS = new Set([
+  'SolidWorks',
+  'Autodesk Inventor',
+  'Siemens NX',
+  'SolidWorks + ANSYS',
+  'Siemens NX + ANSYS',
+]);
+
+const VALID_CAM_OPTIONS = new Set([
+  'Mastercam',
+  'PowerMill',
+  'Mastercam / PowerMill',
+]);
+
+const VALID_FOUR_M = new Set(['Man', 'Machine', 'Method', 'Material']);
+const VALID_PRIORITIES = new Set(['Critical', 'High', 'Medium']);
+const VALID_MAKE_OR_BUY = new Set(['Make', 'Buy', 'Hybrid']);
+
+const AUTOFILL_META_SCHEMA = {
+  type: 'object',
+  properties: {
+    customerName: { type: 'string', description: 'Nama perusahaan/customer jika disebut, kosongkan jika tidak ada.' },
+    projectTitle: { type: 'string', description: 'Judul proyek ringkas dan profesional berdasarkan isi catatan/gambar.' },
+    projectType: {
+      type: 'string',
+      enum: ['SPM', 'Jig & Fixture', 'Dies', 'Precision Machining', 'Conveyor & Automation'],
+    },
+    leadTimeWeeks: { type: 'number', description: 'Target lead time dalam minggu jika disebut, isi 0 jika tidak ada.' },
+    targetBudgetIdr: { type: 'number', description: 'Target budget dalam Rupiah (angka murni) jika disebut, isi 0 jika tidak ada.' },
+    cadSoftware: {
+      type: 'string',
+      enum: ['SolidWorks', 'Autodesk Inventor', 'Siemens NX', 'SolidWorks + ANSYS', 'Siemens NX + ANSYS'],
+    },
+    camSoftware: {
+      type: 'string',
+      enum: ['Mastercam', 'PowerMill', 'Mastercam / PowerMill'],
+    },
+    extractedNotes: {
+      type: 'string',
+      description: 'Ringkasan poin teknis rapi dari foto/sketsa atau catatan mentah. Jangan mengarang angka yang tidak tertulis.',
+    },
+    missingFields: {
+      type: 'array',
+      description: 'Daftar field yang belum ada di input sehingga perlu dikonfirmasi user.',
+      items: { type: 'string' },
+    },
+  },
+  required: [
+    'customerName',
+    'projectTitle',
+    'projectType',
+    'leadTimeWeeks',
+    'targetBudgetIdr',
+    'cadSoftware',
+    'camSoftware',
+    'extractedNotes',
+    'missingFields',
+  ],
+};
+
+export async function runAutofillProjectMeta(body: Record<string, unknown> | null | undefined): Promise<HandlerResult> {
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      return { status: 500, body: { error: 'GEMINI_API_KEY belum dikonfigurasi pada server.' } };
+    }
+
+    const input = body || {};
+    const rawGembaNotes = sanitizeText(input.rawGembaNotes, 8000);
+    const imageBase64 = typeof input.imageBase64 === 'string' ? input.imageBase64 : '';
+    const imageMimeType = typeof input.imageMimeType === 'string' ? input.imageMimeType : '';
+    const allowedImageMimes = new Set(['image/png', 'image/jpeg', 'image/webp']);
+    const hasValidImage =
+      imageBase64.length > 0 &&
+      imageBase64.length <= 6_000_000 &&
+      allowedImageMimes.has(imageMimeType);
+
+    if (rawGembaNotes.length < 5 && !hasValidImage) {
+      return {
+        status: 400,
+        body: { error: 'Tempel catatan customer/WA atau lampirkan foto/sketsa terlebih dahulu.' },
+      };
+    }
+
+    const promptText = [
+      `Ekstrak metadata proyek PT KMIL dari catatan mentah / transkrip chat WA / foto sketsa berikut.`,
+      `Aturan keras:`,
+      `1. Jangan mengarang nama customer, budget, atau lead time jika tidak disebut. Jika tidak ada, isi customerName="", leadTimeWeeks=0, targetBudgetIdr=0, dan catat di missingFields.`,
+      `2. Buat projectTitle teknis yang jelas dan ringkas jika deskripsi proyek cukup jelas.`,
+      `3. Pilih projectType, cadSoftware, dan camSoftware yang paling sesuai konteks.`,
+      `4. Isi extractedNotes dengan poin-poin teknis yang terbaca dari catatan dan/atau foto (tandai info buram/belum pasti dengan [ASSUMPTION / PERLU KONFIRMASI]).`,
+      ``,
+      `CATATAN INPUT:`,
+      rawGembaNotes || '(Tidak ada teks, baca langsung dari gambar lampiran.)',
+    ].join('\n');
+
+    const inputPayload = hasValidImage
+      ? [
+          {
+            type: 'image' as const,
+            mime_type: imageMimeType as 'image/png' | 'image/jpeg' | 'image/webp',
+            data: imageBase64,
+          },
+          { type: 'text' as const, text: promptText },
+        ]
+      : promptText;
+
+    const ai = getAiClient();
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      input: inputPayload,
+      system_instruction:
+        'Anda adalah asisten Senior Engineering Manager PT KMIL. Ekstrak metadata proyek secara akurat dalam JSON valid tanpa teks tambahan.',
+      generation_config: { thinking_level: 'low' },
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: AUTOFILL_META_SCHEMA,
+      },
+    });
+
+    const rawText = interaction.output_text?.trim();
+    if (!rawText) {
+      return { status: 502, body: { error: 'Respons AI kosong. Silakan coba lagi.' } };
+    }
+
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      return { status: 502, body: { error: 'Format JSON dari AI tidak valid.' } };
+    }
+
+    const pt = sanitizeText(parsed.projectType, 60);
+    const cad = sanitizeText(parsed.cadSoftware, 60);
+    const cam = sanitizeText(parsed.camSoftware, 60);
+    const rawLead = Number(parsed.leadTimeWeeks);
+    const rawBudget = Number(parsed.targetBudgetIdr);
+
+    return {
+      status: 200,
+      body: {
+        meta: {
+          customerName: sanitizeText(parsed.customerName, 120),
+          projectTitle: sanitizeText(parsed.projectTitle, 160),
+          projectType: VALID_PROJECT_TYPES.has(pt) ? pt : 'SPM',
+          leadTimeWeeks: rawLead > 0 ? Math.min(520, Math.round(rawLead * 2) / 2) : 0,
+          targetBudgetIdr: rawBudget > 0 ? Math.min(100_000_000_000, Math.round(rawBudget)) : 0,
+          cadSoftware: VALID_CAD_OPTIONS.has(cad) ? cad : 'SolidWorks',
+          camSoftware: VALID_CAM_OPTIONS.has(cam) ? cam : 'Mastercam',
+          extractedNotes: sanitizeText(parsed.extractedNotes, 4000),
+          missingFields: Array.isArray(parsed.missingFields)
+            ? parsed.missingFields.slice(0, 8).map((m) => sanitizeText(String(m), 120)).filter(Boolean)
+            : [],
+        },
+      },
+    };
+  } catch (err) {
+    return mapAiError(err, 'autofill-project-meta');
+  }
+}
+
+const DFMA_ASSIST_SCHEMA = {
+  type: 'object',
+  properties: {
+    items: {
+      type: 'array',
+      description: '2 sampai 4 baris analisis DFM/DFA/DFMA baru yang tidak duplikat.',
+      items: {
+        type: 'object',
+        properties: {
+          area: { type: 'string' },
+          dfmNote: { type: 'string' },
+          dfaNote: { type: 'string' },
+          dfmaTradeOff: { type: 'string' },
+          makeOrBuy: { type: 'string', enum: ['Make', 'Buy', 'Hybrid'] },
+          estimatedSavingNote: { type: 'string' },
+        },
+        required: ['area', 'dfmNote', 'dfaNote', 'dfmaTradeOff', 'makeOrBuy', 'estimatedSavingNote'],
+      },
+    },
+  },
+  required: ['items'],
+};
+
+const TASKS_ASSIST_SCHEMA = {
+  type: 'object',
+  properties: {
+    items: {
+      type: 'array',
+      description: '2 sampai 4 usulan sub-assembly / tugas baru yang tidak duplikat.',
+      items: {
+        type: 'object',
+        properties: {
+          code: { type: 'string' },
+          subAssemblyName: { type: 'string' },
+          title: { type: 'string' },
+          description: { type: 'string' },
+          fourMPillar: { type: 'string', enum: ['Man', 'Machine', 'Method', 'Material'] },
+          priority: { type: 'string', enum: ['Critical', 'High', 'Medium'] },
+          cadTool: { type: 'string' },
+          gdtNote: { type: 'string' },
+          picPrimary: { type: 'string' },
+          picBackup: { type: 'string' },
+          deadlineOffsetDays: { type: 'integer' },
+          checklist: { type: 'array', items: { type: 'string' } },
+          estMaterialIdr: { type: 'number' },
+          estMachiningHours: { type: 'number' },
+          estProcessType: {
+            type: 'string',
+            enum: ['CNC Milling', 'CNC Turning', 'Wirecut / EDM', 'Welding & Fab', 'Surface Grinding', 'Buy / Standard'],
+          },
+          estStandardPartIdr: { type: 'number' },
+          estAssemblyHours: { type: 'number' },
+          hasAssumption: { type: 'boolean' },
+        },
+        required: [
+          'code',
+          'subAssemblyName',
+          'title',
+          'description',
+          'fourMPillar',
+          'priority',
+          'cadTool',
+          'gdtNote',
+          'picPrimary',
+          'picBackup',
+          'deadlineOffsetDays',
+          'checklist',
+          'estMaterialIdr',
+          'estMachiningHours',
+          'estProcessType',
+          'estStandardPartIdr',
+          'estAssemblyHours',
+          'hasAssumption',
+        ],
+      },
+    },
+  },
+  required: ['items'],
+};
+
+const GUIDE_SCHEMAS: Record<string, Record<string, unknown>> = {
+  fmea: {
+    type: 'object',
+    properties: {
+      items: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            type: { type: 'string', enum: ['DFMEA', 'PFMEA'] },
+            component: { type: 'string' },
+            failureMode: { type: 'string' },
+            effect: { type: 'string' },
+            cause: { type: 'string' },
+            severity: { type: 'integer' },
+            occurrence: { type: 'integer' },
+            detection: { type: 'integer' },
+            mitigation: { type: 'string' },
+          },
+          required: ['type', 'component', 'failureMode', 'effect', 'cause', 'severity', 'occurrence', 'detection', 'mitigation'],
+        },
+      },
+    },
+    required: ['items'],
+  },
+  pokaYoke: {
+    type: 'object',
+    properties: {
+      items: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            station: { type: 'string' },
+            potentialError: { type: 'string' },
+            pokaYokeDevice: { type: 'string' },
+            category: { type: 'string', enum: ['Pencegahan', 'Deteksi'] },
+          },
+          required: ['station', 'potentialError', 'pokaYokeDevice', 'category'],
+        },
+      },
+    },
+    required: ['items'],
+  },
+  toleranceFea: {
+    type: 'object',
+    properties: {
+      items: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            area: { type: 'string' },
+            datumAndStackUp: { type: 'string' },
+            feaCheckTarget: { type: 'string' },
+            minFos: { type: 'number' },
+          },
+          required: ['area', 'datumAndStackUp', 'feaCheckTarget', 'minFos'],
+        },
+      },
+    },
+    required: ['items'],
+  },
+  safety: {
+    type: 'object',
+    properties: {
+      items: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            category: { type: 'string', enum: ['Safety ISO 12100', 'Ergonomi', 'LOTO'] },
+            hazard: { type: 'string' },
+            controlMeasure: { type: 'string' },
+            standardRef: { type: 'string' },
+          },
+          required: ['category', 'hazard', 'controlMeasure', 'standardRef'],
+        },
+      },
+    },
+    required: ['items'],
+  },
+  maintainability: {
+    type: 'object',
+    properties: {
+      items: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            wearPart: { type: 'string' },
+            replaceInterval: { type: 'string' },
+            accessAndTooling: { type: 'string' },
+            spareCriticality: { type: 'string', enum: ['Critical', 'Normal'] },
+          },
+          required: ['wearPart', 'replaceInterval', 'accessAndTooling', 'spareCriticality'],
+        },
+      },
+    },
+    required: ['items'],
+  },
+  cycleTime: {
+    type: 'object',
+    properties: {
+      items: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            stepNo: { type: 'integer' },
+            operation: { type: 'string' },
+            durationSec: { type: 'number' },
+            actor: { type: 'string', enum: ['Operator', 'Mesin', 'Paralel'] },
+            note: { type: 'string' },
+          },
+          required: ['stepNo', 'operation', 'durationSec', 'actor', 'note'],
+        },
+      },
+    },
+    required: ['items'],
+  },
+  ctq: {
+    type: 'object',
+    properties: {
+      items: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            feature: { type: 'string' },
+            specAndGdt: { type: 'string' },
+            measuringTool: { type: 'string' },
+            stage: { type: 'string', enum: ['CNC', 'EDM / Wirecut', 'Welding', 'Assembly'] },
+          },
+          required: ['feature', 'specAndGdt', 'measuringTool', 'stage'],
+        },
+      },
+    },
+    required: ['items'],
+  },
+  siteReadiness: {
+    type: 'object',
+    properties: {
+      items: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            category: { type: 'string', enum: ['Akses & Rigging', 'Listrik', 'Udara / Pneumatik', 'Coolant / Drain', 'Leveling Lantai'] },
+            requirement: { type: 'string' },
+            owner: { type: 'string', enum: ['PT KMIL', 'Customer'] },
+          },
+          required: ['category', 'requirement', 'owner'],
+        },
+      },
+    },
+    required: ['items'],
+  },
+};
+
+const GUIDE_LABELS: Record<string, string> = {
+  fmea: 'DFMEA / PFMEA',
+  pokaYoke: 'Poka-Yoke (Mistake-Proofing)',
+  toleranceFea: 'Tolerance Stack-Up & FEA',
+  safety: 'Safety ISO 12100, Ergonomi & LOTO',
+  maintainability: 'Maintainability / Wear Parts (DFS)',
+  cycleTime: 'Cycle Time Breakdown',
+  ctq: 'CTQ & QC Inspection Plan',
+  siteReadiness: 'Site Readiness & Utility Hook-up',
+};
+
+export async function runAssistSection(body: Record<string, unknown> | null | undefined): Promise<HandlerResult> {
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      return { status: 500, body: { error: 'GEMINI_API_KEY belum dikonfigurasi pada server.' } };
+    }
+
+    const input = body || {};
+    const section = String(input.section || '');
+    if (section !== 'dfma' && section !== 'tasks' && section !== 'guides') {
+      return { status: 400, body: { error: 'Tipe section tidak valid (gunakan dfma, tasks, atau guides).' } };
+    }
+
+    const guideCategory = sanitizeText(input.guideCategory, 40) || 'fmea';
+    if (section === 'guides' && !GUIDE_SCHEMAS[guideCategory]) {
+      return { status: 400, body: { error: 'Kategori panduan tidak valid.' } };
+    }
+
+    const ctx = (input.projectContext && typeof input.projectContext === 'object'
+      ? input.projectContext
+      : {}) as Record<string, unknown>;
+    const existing = Array.isArray(input.existingSummary)
+      ? input.existingSummary.slice(0, 20).map((s) => sanitizeText(String(s), 160)).filter(Boolean)
+      : [];
+    const userInstruction = sanitizeText(input.userInstruction, 1200);
+    const nextCodeHint = sanitizeText(input.nextCodeHint, 20) || '';
+
+    const sectionLabel =
+      section === 'dfma'
+        ? 'Baris Analisis DFM / DFA / DFMA'
+        : section === 'tasks'
+          ? `Sub-Assembly / Tugas Baru (mulai kode dari ${nextCodeHint || 'nomor berikutnya'})`
+          : `Item Panduan Rekayasa: ${GUIDE_LABELS[guideCategory]}`;
+
+    const promptText = [
+      `KONTEKS PROYEK PT KMIL:`,
+      `- Kode: ${sanitizeText(ctx.code, 40) || '-'}`,
+      `- Customer: ${sanitizeText(ctx.customerName, 120) || '-'}`,
+      `- Judul Proyek: ${sanitizeText(ctx.projectTitle, 160) || '-'}`,
+      `- Jenis: ${sanitizeText(ctx.projectType, 60) || 'SPM'} | Lead Time: ${Number(ctx.leadTimeWeeks) || 0} mgg | Budget: Rp ${Number(ctx.targetBudgetIdr || 0).toLocaleString('id-ID')}`,
+      `- CAD/CAM: ${sanitizeText(ctx.cadSoftware, 60) || 'SolidWorks'} / ${sanitizeText(ctx.camSoftware, 60) || 'Mastercam'}`,
+      `- Ringkasan Brief: ${sanitizeText(ctx.executiveSummary, 1000) || '-'}`,
+      `- Catatan Data Lapangan: ${sanitizeText(ctx.rawGembaNotes, 2000) || '-'}`,
+      ``,
+      `ITEM YANG SUDAH ADA (JANGAN DUPLIKASI):`,
+      existing.length > 0 ? existing.map((e, i) => `${i + 1}. ${e}`).join('\n') : '(Belum ada)',
+      ``,
+      `INSTRUKSI TAMBAHAN USER:`,
+      userInstruction || 'Lengkapi bagian yang paling kritis dan bernilai tinggi untuk proyek ini.',
+      ``,
+      `Buatkan 2 sampai 4 item baru untuk: ${sectionLabel}. Tandai data yang belum pasti dengan [ASSUMPTION / PERLU KONFIRMASI]. Jangan mengulang item yang sudah ada.`,
+    ].join('\n');
+
+    const schema =
+      section === 'dfma'
+        ? DFMA_ASSIST_SCHEMA
+        : section === 'tasks'
+          ? TASKS_ASSIST_SCHEMA
+          : GUIDE_SCHEMAS[guideCategory];
+
+    const ai = getAiClient();
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      input: promptText,
+      system_instruction: KMIL_SYSTEM_INSTRUCTION,
+      generation_config: { thinking_level: 'low' },
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema,
+      },
+    });
+
+    const rawText = interaction.output_text?.trim();
+    if (!rawText) {
+      return { status: 502, body: { error: 'Respons AI kosong. Silakan coba lagi.' } };
+    }
+
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      return { status: 502, body: { error: 'Format JSON dari AI tidak valid.' } };
+    }
+
+    const rawItems = Array.isArray(parsed.items) ? parsed.items.slice(0, 6) : [];
+    if (section === 'dfma') {
+      const items = rawItems.map((entry) => {
+        const it = (entry && typeof entry === 'object' ? entry : {}) as Record<string, unknown>;
+        const mob = sanitizeText(it.makeOrBuy, 16);
+        return {
+          area: sanitizeText(it.area, 120) || 'Sub-Assembly',
+          dfmNote: sanitizeText(it.dfmNote, 500),
+          dfaNote: sanitizeText(it.dfaNote, 500),
+          dfmaTradeOff: sanitizeText(it.dfmaTradeOff, 500),
+          makeOrBuy: VALID_MAKE_OR_BUY.has(mob) ? mob : 'Make',
+          estimatedSavingNote: sanitizeText(it.estimatedSavingNote, 300),
+          status: 'Open',
+        };
+      });
+      return { status: 200, body: { section: 'dfma', items } };
+    }
+
+    if (section === 'tasks') {
+      const items = rawItems.map((entry, idx) => {
+        const it = (entry && typeof entry === 'object' ? entry : {}) as Record<string, unknown>;
+        const fm = sanitizeText(it.fourMPillar, 20);
+        const pr = sanitizeText(it.priority, 20);
+        const proc = sanitizeText(it.estProcessType, 40);
+        return {
+          code: sanitizeText(it.code, 20) || `${idx + 1}.0`,
+          subAssemblyName: sanitizeText(it.subAssemblyName, 100) || `Sub-Assembly ${idx + 1}`,
+          title: sanitizeText(it.title, 140) || `Tugas Desain ${idx + 1}`,
+          description: sanitizeText(it.description, 800),
+          fourMPillar: VALID_FOUR_M.has(fm) ? fm : 'Method',
+          priority: VALID_PRIORITIES.has(pr) ? pr : 'High',
+          cadTool: sanitizeText(it.cadTool, 60) || sanitizeText(ctx.cadSoftware, 60) || 'SolidWorks',
+          gdtNote: sanitizeText(it.gdtNote, 240) || '[ASSUMPTION / PERLU KONFIRMASI]',
+          picPrimary: sanitizeText(it.picPrimary, 80) || 'Engineer 1',
+          picBackup: sanitizeText(it.picBackup, 80) || 'Lead Engineer',
+          deadlineOffsetDays: Math.max(1, Math.min(365, Math.round(Number(it.deadlineOffsetDays) || 7))),
+          checklist: Array.isArray(it.checklist)
+            ? it.checklist.slice(0, 8).map((c) => sanitizeText(String(c), 180)).filter(Boolean)
+            : [],
+          estMaterialIdr: Math.max(0, Math.min(50_000_000_000, Math.round(Number(it.estMaterialIdr) || 0))),
+          estMachiningHours: Math.max(0, Math.min(5000, Math.round((Number(it.estMachiningHours) || 0) * 10) / 10)),
+          estProcessType: VALID_PROCESS_TYPES.has(proc) ? proc : 'CNC Milling',
+          estStandardPartIdr: Math.max(0, Math.min(50_000_000_000, Math.round(Number(it.estStandardPartIdr) || 0))),
+          estAssemblyHours: Math.max(0, Math.min(5000, Math.round((Number(it.estAssemblyHours) || 0) * 10) / 10)),
+          hasAssumption: Boolean(it.hasAssumption),
+        };
+      });
+      return { status: 200, body: { section: 'tasks', items } };
+    }
+
+    return { status: 200, body: { section: 'guides', guideCategory, items: rawItems } };
+  } catch (err) {
+    return mapAiError(err, 'assist-section');
+  }
+}
