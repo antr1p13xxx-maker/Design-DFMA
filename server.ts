@@ -6,6 +6,7 @@ import {
   runAnalyzeCadCost,
   runAssistSection,
   runAutofillProjectMeta,
+  runEnhanceSummary,
   runGenerateBrief,
 } from './server/aiHandlers';
 
@@ -34,6 +35,11 @@ app.post('/api/autofill-project-meta', async (req: Request, res: Response) => {
 
 app.post('/api/assist-section', async (req: Request, res: Response) => {
   const result = await runAssistSection(req.body);
+  res.status(result.status).json(result.body);
+});
+
+app.post('/api/enhance-summary', async (req: Request, res: Response) => {
+  const result = await runEnhanceSummary(req.body);
   res.status(result.status).json(result.body);
 });
 

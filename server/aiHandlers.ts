@@ -1137,3 +1137,112 @@ export async function runAssistSection(body: Record<string, unknown> | null | un
     return mapAiError(err, 'assist-section');
   }
 }
+
+const ENHANCE_SUMMARY_SCHEMA = {
+  type: 'object',
+  properties: {
+    suggestions: {
+      type: 'array',
+      description: '3 opsi Ringkasan Eksekutif PT KMIL siap pakai sesuai mode yang diminta.',
+      items: {
+        type: 'object',
+        properties: {
+          label: { type: 'string', description: 'Label singkat opsi, mis. Teknis Lengkap, Ringkas Manajemen, Fokus Biaya & Risiko' },
+          text: { type: 'string', description: 'Teks Ringkasan Eksekutif (maks 1600 karakter).' },
+        },
+        required: ['label', 'text'],
+      },
+    },
+  },
+  required: ['suggestions'],
+};
+
+export async function runEnhanceSummary(body: Record<string, unknown> | null | undefined): Promise<HandlerResult> {
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      return { status: 500, body: { error: 'GEMINI_API_KEY belum dikonfigurasi pada server.' } };
+    }
+
+    const input = body || {};
+    const modeRaw = sanitizeText(input.mode, 30) || 'suggest';
+    const currentText = sanitizeText(input.currentSummary, 2000);
+    const userFocus = sanitizeText(input.userFocus, 600);
+    const ctx = (input.projectContext && typeof input.projectContext === 'object'
+      ? input.projectContext
+      : {}) as Record<string, unknown>;
+
+    const modeGuidance: Record<string, string> = {
+      suggest:
+        'Buatkan 3 variasi Ringkasan Eksekutif baru yang profesional dari konteks proyek: (1) Teknis Seimbang, (2) Ringkas untuk Manajemen, (3) Fokus DFMA, Biaya & Lead Time.',
+      expand:
+        'Kembangkan draf Ringkasan Eksekutif saat ini agar lebih matang, tegas, dan operasional (mencakup ruang lingkup, sasaran teknis/cycle time, prioritas DFMA/4M, batasan biaya & lead time, serta poin yang perlu dikonfirmasi). Buat 3 opsi pengembangan.',
+      concise:
+        'Padatkan Ringkasan Eksekutif saat ini menjadi 1-2 kalimat super tajam siap presentasi ke manajemen/customer. Buat 3 opsi ringkas.',
+      cost_risk:
+        'Arahkan ulang Ringkasan Eksekutif agar menonjolkan kontrol biaya (target budget, make-vs-buy, risiko rework), mitigasi risiko 4M kritis, dan pengamanan jadwal lead time. Buat 3 opsi.',
+    };
+
+    const promptText = [
+      `KONTEKS PROYEK PT KMIL:`,
+      `- Kode: ${sanitizeText(ctx.code, 40) || '-'}`,
+      `- Customer: ${sanitizeText(ctx.customerName, 120) || '-'}`,
+      `- Judul Proyek: ${sanitizeText(ctx.projectTitle, 160) || '-'}`,
+      `- Jenis: ${sanitizeText(ctx.projectType, 60) || 'SPM'} | Lead Time: ${Number(ctx.leadTimeWeeks) || 0} minggu | Target Budget: ${Number(ctx.targetBudgetIdr || 0) > 0 ? `Rp ${Number(ctx.targetBudgetIdr).toLocaleString('id-ID')}` : '[ASSUMPTION / PERLU KONFIRMASI]'}`,
+      `- CAD/CAM: ${sanitizeText(ctx.cadSoftware, 60) || 'SolidWorks'} / ${sanitizeText(ctx.camSoftware, 60) || 'Mastercam'}`,
+      `- Ringkasan Constraint Lock: ${sanitizeText(ctx.constraintsSummary, 800) || '-'}`,
+      `- Asumsi Belum Konfirmasi: ${sanitizeText(ctx.assumptionsSummary, 800) || '-'}`,
+      `- Risiko 4M Utama: ${sanitizeText(ctx.redFlagsSummary, 800) || '-'}`,
+      `- Catatan Data Lapangan: ${sanitizeText(ctx.rawGembaNotes, 2000) || '-'}`,
+      ``,
+      `DRAF RINGKASAN EKSEKUTIF SAAT INI:`,
+      currentText || '(Kosong)',
+      ``,
+      userFocus ? `ARAHAN TAMBAHAN USER: ${userFocus}\n` : '',
+      `TUGAS: ${modeGuidance[modeRaw] || modeGuidance.suggest}`,
+      `Aturan keras: Jangan mengarang spesifikasi/angka yang tidak ada di input; jika belum pasti, tandai singkat dengan [ASSUMPTION / PERLU KONFIRMASI]. Maksimal 1500 karakter per opsi. Gunakan Bahasa Indonesia teknis yang lugas.`,
+    ].join('\n');
+
+    const ai = getAiClient();
+    const interaction = await ai.interactions.create({
+      model: 'gemini-3.5-flash-lite',
+      input: promptText,
+      system_instruction:
+        'Anda adalah Senior Mechanical Engineering Manager PT KMIL. Berikan tepat 3 opsi Ringkasan Eksekutif dalam JSON valid tanpa teks tambahan.',
+      generation_config: { thinking_level: 'low' },
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: ENHANCE_SUMMARY_SCHEMA,
+      },
+    });
+
+    const rawText = interaction.output_text?.trim();
+    if (!rawText) {
+      return { status: 502, body: { error: 'Respons AI kosong. Silakan coba lagi.' } };
+    }
+
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      return { status: 502, body: { error: 'Format JSON dari AI tidak valid.' } };
+    }
+
+    const rawList = Array.isArray(parsed.suggestions) ? parsed.suggestions : [];
+    const suggestions = rawList
+      .slice(0, 4)
+      .map((item, idx) => {
+        const it = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+        return {
+          label: sanitizeText(it.label, 60) || `Opsi ${idx + 1}`,
+          text: sanitizeText(it.text, 1800),
+        };
+      })
+      .filter((s) => s.text.length > 0);
+
+    return { status: 200, body: { suggestions } };
+  } catch (err) {
+    return mapAiError(err, 'enhance-summary');
+  }
+}
