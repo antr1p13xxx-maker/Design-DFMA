@@ -221,7 +221,9 @@ export function GembaBriefModal({ open, onClose, onCreateFromBrief }: Props) {
         setErrorMsg(
           res.ok
             ? 'Respons server tidak valid. Silakan coba lagi.'
-            : `Server gagal merespons (${res.status}). Silakan coba lagi.`,
+            : res.status === 500 || res.status === 504
+              ? `Server gagal merespons (${res.status}). Kemungkinan proses melebihi batas waktu atau GEMINI_API_KEY belum diset di Environment Variables.`
+              : `Server gagal merespons (${res.status}). Silakan coba lagi.`,
         );
         return;
       }

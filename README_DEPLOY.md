@@ -15,7 +15,7 @@ Dokumen ini merangkum seluruh file konfigurasi dan langkah pengaturan untuk menj
 | `vercel.json` | Konfigurasi build Vite, SPA rewrite, header popup Google Auth (`COOP`), dan `maxDuration: 60` detik untuk fungsi AI. |
 | `api/generate-brief.ts` | Endpoint serverless Vercel `POST /api/generate-brief`. |
 | `api/analyze-cad-cost.ts` | Endpoint serverless Vercel `POST /api/analyze-cad-cost`. |
-| `server/aiHandlers.ts` | Logika bersama Gemini AI (`gemini-helium`) untuk server lokal (`server.ts`) maupun Vercel. |
+| `server/aiHandlers.ts` | Logika bersama Gemini AI (`gemini-3.5-flash-lite`) untuk server lokal (`server.ts`) maupun Vercel. |
 | `.env.example` | Daftar seluruh environment variable yang dibutuhkan. |
 
 ## 2. Pengaturan Wajib di Vercel (`https://design-dfma.vercel.app`)

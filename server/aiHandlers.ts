@@ -29,7 +29,7 @@ Aturan keras:
 5. Tentukan Gate Review & Definition of Done yang jelas sebelum drawing di-release ke workshop.
 6. Output WAJIB dalam format JSON valid sesuai skema yang diminta, tanpa teks pembuka/penutup di luar JSON. Gunakan Bahasa Indonesia teknis yang ringkas, tegas, dan praktis untuk lantai produksi.
 7. Untuk estimasi biaya awal pada setiap sub-assembly (estMaterialIdr, estMachiningHours, estStandardPartIdr, estAssemblyHours), berikan angka estimasi parametrik IDR yang realistis sesuai jenis proyek dan batasan budget, namun tandai hasAssumption: true apabila spesifikasi material/ukuran/aktuator belum pasti dari input data.
-8. Lengkapi field supportingGuides untuk semua modul panduan rekayasa pendukung: DFMEA/PFMEA (nilai S/O/D 1-10 yang realistis), Poka-Yoke (Pencegahan/Deteksi), Tolerance Stack-Up & FEA (target & minFoS), Safety ISO 12100/Ergonomi/LOTO, Maintainability/Wear Parts (DFS), Cycle Time Breakdown (langkah demi langkah + targetCycleTimeSec dalam detik; bila target tidak disebut di input isi 0 dan beri catatan asumsi), CTQ & QC Inspection Plan (tahap CNC/EDM / Wirecut/Welding/Assembly), dan Site Readiness/Rigging/Utility Hook-up. Tandai data yang kurang dengan [ASSUMPTION / PERLU KONFIRMASI].`;
+8. Tulis setiap poin secara padat, ringkas, dan langsung ke inti teknis lantai produksi (1-2 kalimat per field) agar respons cepat dan siap dieksekusi.`;
 
 const BRIEF_JSON_SCHEMA = {
   type: 'object',
@@ -40,7 +40,7 @@ const BRIEF_JSON_SCHEMA = {
     },
     constraints: {
       type: 'array',
-      description: 'Constraint Lock yang tidak boleh meleset (dimensi ruang, cycle time, power supply, ergonomi, safety, budget). Maks 8 item.',
+      description: 'Constraint Lock yang tidak boleh meleset. 3 sampai 5 item ringkas.',
       items: {
         type: 'object',
         properties: {
@@ -54,7 +54,7 @@ const BRIEF_JSON_SCHEMA = {
     },
     assumptions: {
       type: 'array',
-      description: 'Daftar semua data yang kurang dan wajib diberi tag [ASSUMPTION / PERLU KONFIRMASI]. Maks 10 item.',
+      description: 'Daftar data yang kurang dengan tag [ASSUMPTION / PERLU KONFIRMASI]. 3 sampai 5 item ringkas.',
       items: {
         type: 'object',
         properties: {
@@ -68,7 +68,7 @@ const BRIEF_JSON_SCHEMA = {
     },
     dfmaItems: {
       type: 'array',
-      description: 'Analisis terpisah namun saling terhubung antara DFM, DFA, dan DFMA. Minimal 3 dan maks 6 item.',
+      description: 'Analisis terpisah DFM, DFA, dan DFMA. 3 sampai 4 item ringkas.',
       items: {
         type: 'object',
         properties: {
@@ -84,7 +84,7 @@ const BRIEF_JSON_SCHEMA = {
     },
     redFlags: {
       type: 'array',
-      description: 'Risiko kritis dipetakan ke pilar 4M (Man, Machine, Method, Material). Maks 8 item.',
+      description: 'Risiko kritis dipetakan ke pilar 4M. 3 sampai 4 item ringkas.',
       items: {
         type: 'object',
         properties: {
@@ -98,7 +98,7 @@ const BRIEF_JSON_SCHEMA = {
     },
     tasks: {
       type: 'array',
-      description: 'Pecahan sub-assembly bernomor (1.0_Main Frame, 2.0_..., dst). 4 sampai 6 item.',
+      description: 'Pecahan sub-assembly bernomor (1.0_Main Frame, 2.0_..., dst). Tepat 4 item dengan maks 3 checklist singkat per item.',
       items: {
         type: 'object',
         properties: {
@@ -151,7 +151,7 @@ const BRIEF_JSON_SCHEMA = {
     },
     gateReviews: {
       type: 'array',
-      description: 'Tahapan Gate Review dan Definition of Done sebelum drawing release ke workshop. 4 item.',
+      description: 'Tahapan Gate Review dan Definition of Done sebelum drawing release ke workshop. 3 sampai 4 item ringkas.',
       items: {
         type: 'object',
         properties: {
@@ -163,144 +163,6 @@ const BRIEF_JSON_SCHEMA = {
         required: ['gateName', 'definitionOfDone', 'requiredDeliverable', 'targetDay'],
       },
     },
-    supportingGuides: {
-      type: 'object',
-      description: 'Panduan rekayasa pendukung lengkap (DFMEA/PFMEA, Poka-Yoke, Tolerance/FEA, Safety, Maintainability, Cycle Time, CTQ, Site Readiness).',
-      properties: {
-        targetCycleTimeSec: {
-          type: 'number',
-          description: 'Target cycle time dalam detik dari input data. Isi 0 jika tidak disebutkan.',
-        },
-        fmeaItems: {
-          type: 'array',
-          description: 'Risiko DFMEA/PFMEA utama. 3 sampai 5 item.',
-          items: {
-            type: 'object',
-            properties: {
-              type: { type: 'string', enum: ['DFMEA', 'PFMEA'] },
-              component: { type: 'string' },
-              failureMode: { type: 'string' },
-              effect: { type: 'string' },
-              cause: { type: 'string' },
-              severity: { type: 'integer' },
-              occurrence: { type: 'integer' },
-              detection: { type: 'integer' },
-              mitigation: { type: 'string' },
-            },
-            required: ['type', 'component', 'failureMode', 'effect', 'cause', 'severity', 'occurrence', 'detection', 'mitigation'],
-          },
-        },
-        pokaYokeItems: {
-          type: 'array',
-          description: 'Mekanisme Poka-Yoke (mistake-proofing). 2 sampai 4 item.',
-          items: {
-            type: 'object',
-            properties: {
-              station: { type: 'string' },
-              potentialError: { type: 'string' },
-              pokaYokeDevice: { type: 'string' },
-              category: { type: 'string', enum: ['Pencegahan', 'Deteksi'] },
-            },
-            required: ['station', 'potentialError', 'pokaYokeDevice', 'category'],
-          },
-        },
-        toleranceFeaItems: {
-          type: 'array',
-          description: 'Tolerance stack-up dan target verifikasi FEA/FoS. 2 sampai 4 item.',
-          items: {
-            type: 'object',
-            properties: {
-              area: { type: 'string' },
-              datumAndStackUp: { type: 'string' },
-              feaCheckTarget: { type: 'string' },
-              minFos: { type: 'number' },
-            },
-            required: ['area', 'datumAndStackUp', 'feaCheckTarget', 'minFos'],
-          },
-        },
-        safetyItems: {
-          type: 'array',
-          description: 'Bahaya dan pengendalian Safety ISO 12100, Ergonomi, dan LOTO. 3 sampai 4 item.',
-          items: {
-            type: 'object',
-            properties: {
-              category: { type: 'string', enum: ['Safety ISO 12100', 'Ergonomi', 'LOTO'] },
-              hazard: { type: 'string' },
-              controlMeasure: { type: 'string' },
-              standardRef: { type: 'string' },
-            },
-            required: ['category', 'hazard', 'controlMeasure', 'standardRef'],
-          },
-        },
-        maintainabilityItems: {
-          type: 'array',
-          description: 'Daftar wear parts dan rencana kemudahan perawatan (DFS). 2 sampai 4 item.',
-          items: {
-            type: 'object',
-            properties: {
-              wearPart: { type: 'string' },
-              replaceInterval: { type: 'string' },
-              accessAndTooling: { type: 'string' },
-              spareCriticality: { type: 'string', enum: ['Critical', 'Normal'] },
-            },
-            required: ['wearPart', 'replaceInterval', 'accessAndTooling', 'spareCriticality'],
-          },
-        },
-        cycleTimeSteps: {
-          type: 'array',
-          description: 'Pecahan langkah operasi cycle time. 4 sampai 7 langkah.',
-          items: {
-            type: 'object',
-            properties: {
-              stepNo: { type: 'integer' },
-              operation: { type: 'string' },
-              durationSec: { type: 'number' },
-              actor: { type: 'string', enum: ['Operator', 'Mesin', 'Paralel'] },
-              note: { type: 'string' },
-            },
-            required: ['stepNo', 'operation', 'durationSec', 'actor', 'note'],
-          },
-        },
-        ctqItems: {
-          type: 'array',
-          description: 'Dimensi Critical-To-Quality (CTQ) dan rencana inspeksi QC. 3 sampai 5 item.',
-          items: {
-            type: 'object',
-            properties: {
-              feature: { type: 'string' },
-              specAndGdt: { type: 'string' },
-              measuringTool: { type: 'string' },
-              stage: { type: 'string', enum: ['CNC', 'EDM / Wirecut', 'Welding', 'Assembly'] },
-            },
-            required: ['feature', 'specAndGdt', 'measuringTool', 'stage'],
-          },
-        },
-        siteReadinessItems: {
-          type: 'array',
-          description: 'Persiapan lokasi instalasi, rigging, dan utility hook-up. 3 sampai 5 item.',
-          items: {
-            type: 'object',
-            properties: {
-              category: { type: 'string', enum: ['Akses & Rigging', 'Listrik', 'Udara / Pneumatik', 'Coolant / Drain', 'Leveling Lantai'] },
-              requirement: { type: 'string' },
-              owner: { type: 'string', enum: ['PT KMIL', 'Customer'] },
-            },
-            required: ['category', 'requirement', 'owner'],
-          },
-        },
-      },
-      required: [
-        'targetCycleTimeSec',
-        'fmeaItems',
-        'pokaYokeItems',
-        'toleranceFeaItems',
-        'safetyItems',
-        'maintainabilityItems',
-        'cycleTimeSteps',
-        'ctqItems',
-        'siteReadinessItems',
-      ],
-    },
   },
   required: [
     'executiveSummary',
@@ -310,7 +172,6 @@ const BRIEF_JSON_SCHEMA = {
     'redFlags',
     'tasks',
     'gateReviews',
-    'supportingGuides',
   ],
 };
 
@@ -498,7 +359,7 @@ export async function runGenerateBrief(body: Record<string, unknown> | null | un
       `CATATAN MENTAH HASIL DATA:`,
       rawGembaNotes,
       ``,
-      `Buat Engineering Work Brief terstruktur sesuai skema JSON lengkap termasuk supportingGuides (DFMEA/PFMEA, Poka-Yoke, Tolerance/FEA, Safety ISO 12100/Ergonomi/LOTO, Maintainability, Cycle Time Breakdown, CTQ Inspection, dan Site Readiness). Pastikan semua data yang tidak disebutkan di catatan mentah ditandai eksplisit sebagai [ASSUMPTION / PERLU KONFIRMASI]. Sertakan minimal 4 sub-assembly bernomor (1.0_..., 2.0_..., 3.0_..., 4.0_...) dengan estimasi jam CNC/EDM/las/assembly & biaya material/standard part yang masuk akal dalam IDR.`,
+      `Buat Engineering Work Brief inti secara ringkas dan padat sesuai skema JSON (constraints, assumptions, dfmaItems, redFlags, 4 sub-assembly tasks dengan estimasi biaya IDR & maks 3 checklist singkat per task, dan 3-4 gateReviews). Pastikan data yang tidak disebutkan di catatan mentah ditandai eksplisit sebagai [ASSUMPTION / PERLU KONFIRMASI].`,
     ].join('\n');
 
     const allowedImageMimes = new Set(['image/png', 'image/jpeg', 'image/webp']);
@@ -523,7 +384,7 @@ export async function runGenerateBrief(body: Record<string, unknown> | null | un
 
     const ai = getAiClient();
     const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
+      model: 'gemini-3.5-flash-lite',
       input: inputPayload,
       system_instruction: KMIL_SYSTEM_INSTRUCTION,
       generation_config: { thinking_level: 'low' },
@@ -644,7 +505,7 @@ export async function runAnalyzeCadCost(body: Record<string, unknown> | null | u
 
     const ai = getAiClient();
     const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
+      model: 'gemini-3.5-flash-lite',
       input: inputPayload,
       system_instruction: CAD_COST_SYSTEM_INSTRUCTION,
       generation_config: { thinking_level: 'low' },
@@ -831,7 +692,7 @@ export async function runAutofillProjectMeta(body: Record<string, unknown> | nul
 
     const ai = getAiClient();
     const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
+      model: 'gemini-3.5-flash-lite',
       input: inputPayload,
       system_instruction:
         'Anda adalah asisten Senior Engineering Manager PT KMIL. Ekstrak metadata proyek secara akurat dalam JSON valid tanpa teks tambahan.',
@@ -1197,7 +1058,7 @@ export async function runAssistSection(body: Record<string, unknown> | null | un
 
     const ai = getAiClient();
     const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
+      model: 'gemini-3.5-flash-lite',
       input: promptText,
       system_instruction: KMIL_SYSTEM_INSTRUCTION,
       generation_config: { thinking_level: 'low' },

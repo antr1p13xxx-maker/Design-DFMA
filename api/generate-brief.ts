@@ -1,4 +1,4 @@
-import { runGenerateBrief } from '../server/aiHandlers';
+import { runGenerateBrief } from '../server/aiHandlers.js';
 
 interface ServerlessReq {
   method?: string;

@@ -1,4 +1,4 @@
-import { runAssistSection } from '../server/aiHandlers';
+import { runAssistSection } from '../server/aiHandlers.js';
 
 interface ServerlessReq {
   method?: string;

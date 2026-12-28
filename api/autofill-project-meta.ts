@@ -1,4 +1,4 @@
-import { runAutofillProjectMeta } from '../server/aiHandlers';
+import { runAutofillProjectMeta } from '../server/aiHandlers.js';
 
 interface ServerlessReq {
   method?: string;

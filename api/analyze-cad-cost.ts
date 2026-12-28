@@ -1,4 +1,4 @@
-import { runAnalyzeCadCost } from '../server/aiHandlers';
+import { runAnalyzeCadCost } from '../server/aiHandlers.js';
 
 interface ServerlessReq {
   method?: string;
