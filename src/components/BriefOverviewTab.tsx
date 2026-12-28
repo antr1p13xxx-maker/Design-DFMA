@@ -140,6 +140,19 @@ export function BriefOverviewTab({
   const [aiSumSuggestions, setAiSumSuggestions] = useState<Array<{ label: string; text: string }>>([]);
   const [prevSummaryBackup, setPrevSummaryBackup] = useState<string | null>(null);
 
+  // Automatic full re-evaluation when executiveSummary changes
+  const [autoReevalOnSave, setAutoReevalOnSave] = useState(true);
+  const [reevaluating, setReevaluating] = useState(false);
+  const [reevalNotice, setReevalNotice] = useState('');
+  const [reevalError, setReevalError] = useState('');
+  const [preReevalSnapshot, setPreReevalSnapshot] = useState<{
+    constraints: ConstraintItem[];
+    assumptions: AssumptionItem[];
+    dfmaItems: EngineeringProject['dfmaItems'];
+    redFlags: RedFlagItem[];
+    gateReviews: GateReviewItem[];
+  } | null>(null);
+
   const unconfirmedCount = project.assumptions.filter((a) => !a.confirmed).length;
   const approvedGatesCount = project.gateReviews.filter((g) => g.approved).length;
 
@@ -226,10 +239,132 @@ export function BriefOverviewTab({
     setMetaDraft((prev) => ({ ...prev, executiveSummary: text }));
   };
 
+  const runReevaluateAll = async (overrideMeta?: Partial<typeof metaDraft>) => {
+    const activeSummary = (overrideMeta?.executiveSummary ?? project.executiveSummary ?? '').trim();
+    if (activeSummary.length < 10) return;
+
+    setReevalError('');
+    setReevalNotice('');
+    setReevaluating(true);
+
+    // Save snapshot so user can always revert in 1 click
+    const snapshot = {
+      constraints: project.constraints || [],
+      assumptions: project.assumptions || [],
+      dfmaItems: project.dfmaItems || [],
+      redFlags: project.redFlags || [],
+      gateReviews: project.gateReviews || [],
+    };
+    setPreReevalSnapshot(snapshot);
+
+    try {
+      const resp = await fetch('/api/reevaluate-brief', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          projectContext: {
+            code: overrideMeta?.code ?? project.code,
+            customerName: overrideMeta?.customerName ?? project.customerName,
+            projectTitle: overrideMeta?.projectTitle ?? project.projectTitle,
+            projectType: overrideMeta?.projectType ?? project.projectType,
+            leadTimeWeeks: overrideMeta?.leadTimeWeeks ?? project.leadTimeWeeks,
+            targetBudgetIdr: overrideMeta?.targetBudgetIdr ?? project.targetBudgetIdr,
+            cadSoftware: overrideMeta?.cadSoftware ?? project.cadSoftware,
+            camSoftware: overrideMeta?.camSoftware ?? project.camSoftware,
+            executiveSummary: activeSummary,
+            rawGembaNotes: project.rawGembaNotes || '',
+          },
+        }),
+      });
+      const rawText = await resp.text();
+      let data: {
+        error?: string;
+        refreshed?: {
+          constraints: ConstraintItem[];
+          assumptions: AssumptionItem[];
+          dfmaItems: EngineeringProject['dfmaItems'];
+          redFlags: RedFlagItem[];
+          gateReviews: GateReviewItem[];
+        };
+      } = {};
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        throw new Error(`Evaluasi ulang gagal (${resp.status}). Data sebelumnya tetap aman.`);
+      }
+      if (!resp.ok || !data.refreshed) {
+        throw new Error(data.error || 'Evaluasi ulang AI gagal.');
+      }
+
+      // Preserve user-confirmed assumptions, approved gates, and applied DFMA items
+      const confirmedAssumptions = snapshot.assumptions.filter((a) => a.confirmed);
+      const mergedAssumptions: AssumptionItem[] = [
+        ...confirmedAssumptions,
+        ...data.refreshed.assumptions
+          .filter(
+            (a) =>
+              !confirmedAssumptions.some(
+                (c) => c.topic.toLowerCase().trim() === a.topic.toLowerCase().trim(),
+              ),
+          )
+          .map((a) => ({ ...a, confirmed: false })),
+      ].slice(0, 30);
+
+      const mergedGates: GateReviewItem[] = data.refreshed.gateReviews
+        .map((g) => {
+          const prev = snapshot.gateReviews.find(
+            (pg) =>
+              pg.approved &&
+              pg.gateName.toLowerCase().trim() === g.gateName.toLowerCase().trim(),
+          );
+          return prev
+            ? { ...g, approved: true, approvedBy: prev.approvedBy }
+            : { ...g, approved: false };
+        })
+        .slice(0, 10);
+
+      const mergedDfma = data.refreshed.dfmaItems
+        .map((d) => {
+          const prev = snapshot.dfmaItems.find(
+            (pd) =>
+              pd.status === 'Applied' &&
+              pd.area.toLowerCase().trim() === d.area.toLowerCase().trim(),
+          );
+          return { ...d, status: (prev ? 'Applied' : 'Open') as 'Open' | 'Applied' };
+        })
+        .slice(0, 25);
+
+      await onUpdateProject({
+        constraints: data.refreshed.constraints.slice(0, 20),
+        assumptions: mergedAssumptions,
+        dfmaItems: mergedDfma,
+        redFlags: data.refreshed.redFlags.slice(0, 20),
+        gateReviews: mergedGates,
+      });
+
+      setReevalNotice(
+        'Seluruh data brief (Constraint, Asumsi, DFMA, Risiko 4M & Gate Review) otomatis dievaluasi ulang & disinkronkan sesuai Ringkasan Eksekutif terbaru.',
+      );
+    } catch (err) {
+      setReevalError(err instanceof Error ? err.message : 'Gagal mengevaluasi ulang data brief.');
+    } finally {
+      setReevaluating(false);
+    }
+  };
+
+  const handleRevertReeval = async () => {
+    if (!preReevalSnapshot) return;
+    await onUpdateProject(preReevalSnapshot);
+    setPreReevalSnapshot(null);
+    setReevalNotice('');
+  };
+
   const handleSaveMeta = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!metaDraft.projectTitle.trim() || !metaDraft.customerName.trim()) return;
-    await onUpdateProject({
+    const nextSummary = metaDraft.executiveSummary.trim();
+    const summaryChanged = nextSummary !== (project.executiveSummary || '').trim();
+    const savedMeta = {
       code: metaDraft.code.trim() || project.code,
       customerName: metaDraft.customerName.trim(),
       projectTitle: metaDraft.projectTitle.trim(),
@@ -238,9 +373,15 @@ export function BriefOverviewTab({
       targetBudgetIdr: Math.max(0, Number(metaDraft.targetBudgetIdr) || 0),
       cadSoftware: metaDraft.cadSoftware.trim() || 'SolidWorks',
       camSoftware: metaDraft.camSoftware.trim() || 'Mastercam',
-      executiveSummary: metaDraft.executiveSummary.trim(),
-    });
+      executiveSummary: nextSummary,
+    };
+
+    await onUpdateProject(savedMeta);
     setEditingMeta(false);
+
+    if (summaryChanged && autoReevalOnSave && nextSummary.length >= 10) {
+      void runReevaluateAll(savedMeta);
+    }
   };
 
   const handleToggleAssumption = async (idx: number) => {
@@ -538,6 +679,21 @@ export function BriefOverviewTab({
                       </div>
                     </div>
                   )}
+
+                  {metaDraft.executiveSummary.trim() !== (project.executiveSummary || '').trim() && (
+                    <label className="flex items-start gap-2 p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-950 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={autoReevalOnSave}
+                        onChange={(e) => setAutoReevalOnSave(e.target.checked)}
+                        className="mt-0.5 rounded border-amber-400 text-indigo-600"
+                      />
+                      <span>
+                        <strong>Evaluasi ulang &amp; refresh otomatis</strong> semua data brief (Constraint, Asumsi, DFMA, Risiko 4M &amp; Gate Review) saat disimpan agar selaras dengan Ringkasan Eksekutif baru.{' '}
+                        <span className="text-amber-800">Item yang sudah dikonfirmasi/disetujui tetap dipertahankan.</span>
+                      </span>
+                    </label>
+                  )}
                 </div>
               </div>
               <div className="flex justify-end gap-2 pt-1">
@@ -559,24 +715,75 @@ export function BriefOverviewTab({
             </form>
           ) : (
             <>
-              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-5 border-b border-slate-100">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-4 border-b border-slate-100">
                 <p className="text-sm text-[#334155] leading-relaxed flex-1">
                   {project.executiveSummary}
                 </p>
                 {canEditMeta && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      openEditMeta();
-                      void handleEnhanceSummary('expand', project.executiveSummary);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-lg hover:bg-indigo-100 shrink-0 self-start whitespace-nowrap"
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-violet-600" />
-                    Sugest / Kembangkan AI
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0 self-start">
+                    <button
+                      type="button"
+                      disabled={reevaluating}
+                      onClick={() => {
+                        openEditMeta();
+                        void handleEnhanceSummary('expand', project.executiveSummary);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-lg hover:bg-indigo-100 disabled:opacity-60 whitespace-nowrap"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-violet-600" />
+                      Sugest / Kembangkan AI
+                    </button>
+                    <button
+                      type="button"
+                      disabled={reevaluating}
+                      onClick={() => void runReevaluateAll()}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100 disabled:opacity-60 whitespace-nowrap"
+                      title="Evaluasi ulang & sinkronkan seluruh data brief dengan Ringkasan Eksekutif saat ini"
+                    >
+                      {reevaluating ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <RotateCcw className="w-3.5 h-3.5" />
+                      )}
+                      Evaluasi Ulang
+                    </button>
+                  </div>
                 )}
               </div>
+
+              {reevaluating && (
+                <div className="mt-3 p-3 rounded-xl bg-sky-50 border border-sky-200 text-xs text-sky-900 flex items-center gap-2">
+                  <Loader2 className="w-4 h-4 animate-spin text-sky-600 shrink-0" />
+                  <span>
+                    Mengevaluasi ulang Constraint, Asumsi, DFMA, Risiko 4M &amp; Gate Review sesuai Ringkasan Eksekutif terbaru...
+                  </span>
+                </div>
+              )}
+
+              {reevalNotice && !reevaluating && (
+                <div className="mt-3 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 flex flex-wrap items-center justify-between gap-2">
+                  <span className="flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    {reevalNotice}
+                  </span>
+                  {preReevalSnapshot && (
+                    <button
+                      type="button"
+                      onClick={handleRevertReeval}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 whitespace-nowrap"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      Kembalikan Data Sebelumnya
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {reevalError && !reevaluating && (
+                <div className="mt-3 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800">
+                  {reevalError}
+                </div>
+              )}
 
               {/* Colorful KPI Strip */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-5">

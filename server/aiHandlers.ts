@@ -1246,3 +1246,157 @@ export async function runEnhanceSummary(body: Record<string, unknown> | null | u
     return mapAiError(err, 'enhance-summary');
   }
 }
+
+const REEVALUATE_BRIEF_SCHEMA = {
+  type: 'object',
+  properties: {
+    constraints: {
+      type: 'array',
+      description: 'Constraint Lock yang selaras dengan Ringkasan Eksekutif terbaru. 3 sampai 6 item.',
+      items: {
+        type: 'object',
+        properties: {
+          parameter: { type: 'string' },
+          value: { type: 'string' },
+          source: { type: 'string', enum: ['Data Input', 'ASSUMPTION'] },
+          criticality: { type: 'string', enum: ['Lock', 'Flexible'] },
+        },
+        required: ['parameter', 'value', 'source', 'criticality'],
+      },
+    },
+    assumptions: {
+      type: 'array',
+      description: 'Daftar asumsi yang masih perlu dikonfirmasi sesuai Ringkasan Eksekutif terbaru. 2 sampai 6 item.',
+      items: {
+        type: 'object',
+        properties: {
+          topic: { type: 'string' },
+          detail: { type: 'string', description: 'Awali dengan [ASSUMPTION / PERLU KONFIRMASI]' },
+          impactArea: { type: 'string', enum: ['Biaya', 'Safety', 'Lead Time', 'Fungsi', 'GD&T'] },
+          followUpQuestion: { type: 'string' },
+        },
+        required: ['topic', 'detail', 'impactArea', 'followUpQuestion'],
+      },
+    },
+    dfmaItems: {
+      type: 'array',
+      description: 'Matriks DFM/DFA/DFMA yang diperbarui agar selaras dengan Ringkasan Eksekutif terbaru. 3 sampai 5 item.',
+      items: {
+        type: 'object',
+        properties: {
+          area: { type: 'string' },
+          dfmNote: { type: 'string' },
+          dfaNote: { type: 'string' },
+          dfmaTradeOff: { type: 'string' },
+          makeOrBuy: { type: 'string', enum: ['Make', 'Buy', 'Hybrid'] },
+          estimatedSavingNote: { type: 'string' },
+        },
+        required: ['area', 'dfmNote', 'dfaNote', 'dfmaTradeOff', 'makeOrBuy', 'estimatedSavingNote'],
+      },
+    },
+    redFlags: {
+      type: 'array',
+      description: 'Risiko kritis 4M yang diperbarui. 3 sampai 5 item.',
+      items: {
+        type: 'object',
+        properties: {
+          fourMPillar: { type: 'string', enum: ['Man', 'Machine', 'Method', 'Material'] },
+          risk: { type: 'string' },
+          mitigation: { type: 'string' },
+          severity: { type: 'string', enum: ['Critical', 'High', 'Medium'] },
+        },
+        required: ['fourMPillar', 'risk', 'mitigation', 'severity'],
+      },
+    },
+    gateReviews: {
+      type: 'array',
+      description: 'Tahapan Gate Review yang selaras dengan Ringkasan Eksekutif terbaru. 3 sampai 4 item.',
+      items: {
+        type: 'object',
+        properties: {
+          gateName: { type: 'string' },
+          definitionOfDone: { type: 'string' },
+          requiredDeliverable: { type: 'string' },
+          targetDay: { type: 'integer' },
+        },
+        required: ['gateName', 'definitionOfDone', 'requiredDeliverable', 'targetDay'],
+      },
+    },
+  },
+  required: ['constraints', 'assumptions', 'dfmaItems', 'redFlags', 'gateReviews'],
+};
+
+export async function runReevaluateBrief(body: Record<string, unknown> | null | undefined): Promise<HandlerResult> {
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      return { status: 500, body: { error: 'GEMINI_API_KEY belum dikonfigurasi pada server.' } };
+    }
+
+    const input = body || {};
+    const ctx = (input.projectContext && typeof input.projectContext === 'object'
+      ? input.projectContext
+      : {}) as Record<string, unknown>;
+    const executiveSummary = sanitizeText(ctx.executiveSummary, 2000);
+    if (executiveSummary.length < 10) {
+      return { status: 400, body: { error: 'Ringkasan Eksekutif minimal 10 karakter untuk dievaluasi ulang.' } };
+    }
+
+    const promptText = [
+      `EVALUASI ULANG & SINKRONKAN DATA BRIEF PROYEK PT KMIL:`,
+      `- Kode: ${sanitizeText(ctx.code, 40) || '-'}`,
+      `- Customer: ${sanitizeText(ctx.customerName, 120) || '-'}`,
+      `- Judul Proyek: ${sanitizeText(ctx.projectTitle, 160) || '-'}`,
+      `- Jenis: ${sanitizeText(ctx.projectType, 60) || 'SPM'} | Lead Time: ${Number(ctx.leadTimeWeeks) || 0} mgg | Target Budget: ${Number(ctx.targetBudgetIdr || 0) > 0 ? `Rp ${Number(ctx.targetBudgetIdr).toLocaleString('id-ID')}` : '[ASSUMPTION / PERLU KONFIRMASI]'}`,
+      `- CAD/CAM: ${sanitizeText(ctx.cadSoftware, 60) || 'SolidWorks'} / ${sanitizeText(ctx.camSoftware, 60) || 'Mastercam'}`,
+      ``,
+      `RINGKASAN EKSEKUTIF TERBARU (SUMBER ACUAN UTAMA):`,
+      executiveSummary,
+      ``,
+      `CATATAN DATA LAPANGAN:`,
+      sanitizeText(ctx.rawGembaNotes, 2000) || '(Tidak ada catatan tambahan)',
+      ``,
+      `TUGAS: Evaluasi ulang dan selaraskan constraints, assumptions, dfmaItems, redFlags, dan gateReviews agar 100% konsisten dengan Ringkasan Eksekutif terbaru di atas. Tulis ringkas, tegas, dan tandai hal yang belum pasti dengan [ASSUMPTION / PERLU KONFIRMASI].`,
+    ].join('\n');
+
+    const ai = getAiClient();
+    const interaction = await ai.interactions.create({
+      model: 'gemini-3.5-flash-lite',
+      input: promptText,
+      system_instruction: KMIL_SYSTEM_INSTRUCTION,
+      generation_config: { thinking_level: 'low' },
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: REEVALUATE_BRIEF_SCHEMA,
+      },
+    });
+
+    const rawText = interaction.output_text?.trim();
+    if (!rawText) {
+      return { status: 502, body: { error: 'Respons AI kosong. Silakan coba lagi.' } };
+    }
+
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      return { status: 502, body: { error: 'Format JSON evaluasi ulang dari AI tidak valid.' } };
+    }
+
+    return {
+      status: 200,
+      body: {
+        refreshed: {
+          constraints: Array.isArray(parsed.constraints) ? parsed.constraints.slice(0, 12) : [],
+          assumptions: Array.isArray(parsed.assumptions) ? parsed.assumptions.slice(0, 12) : [],
+          dfmaItems: Array.isArray(parsed.dfmaItems) ? parsed.dfmaItems.slice(0, 12) : [],
+          redFlags: Array.isArray(parsed.redFlags) ? parsed.redFlags.slice(0, 12) : [],
+          gateReviews: Array.isArray(parsed.gateReviews) ? parsed.gateReviews.slice(0, 8) : [],
+        },
+      },
+    };
+  } catch (err) {
+    return mapAiError(err, 'reevaluate-brief');
+  }
+}

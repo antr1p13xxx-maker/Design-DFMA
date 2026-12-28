@@ -8,6 +8,7 @@ import {
   runAutofillProjectMeta,
   runEnhanceSummary,
   runGenerateBrief,
+  runReevaluateBrief,
 } from './server/aiHandlers';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -40,6 +41,11 @@ app.post('/api/assist-section', async (req: Request, res: Response) => {
 
 app.post('/api/enhance-summary', async (req: Request, res: Response) => {
   const result = await runEnhanceSummary(req.body);
+  res.status(result.status).json(result.body);
+});
+
+app.post('/api/reevaluate-brief', async (req: Request, res: Response) => {
+  const result = await runReevaluateBrief(req.body);
   res.status(result.status).json(result.body);
 });
 
